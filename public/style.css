@@ -162,3 +162,7 @@ td input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .35; }
 .drawer .wa-row { margin-top: -4px; }
 .drawer-body { display: flex; flex-direction: column; gap: 16px; }
 .drawer-body > * { flex-shrink: 0; }
+
+.preview { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.preview summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 inherit; font-family: inherit; margin: 8px 0 0; }

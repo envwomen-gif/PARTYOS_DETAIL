@@ -289,7 +289,7 @@
   function renderHead() {
     var tr = el('tr');
     var thSel = el('th'), all = document.createElement('input');
-    all.type = 'checkbox'; all.id = 'selAll'; all.title = 'Select all parties in this list that have an overdue amount and a WhatsApp number';
+    all.type = 'checkbox'; all.id = 'selAll'; all.title = 'Select all parties in this list that need a reminder and have a WhatsApp number';
     all.setAttribute('aria-label', 'Select all parties in the list');
     var eligible = S.parties.filter(canRemind);
     var picked = eligible.filter(function (p) { return S.sel[p.k]; }).length;
@@ -341,7 +341,7 @@
       tr.title = 'Open ' + p.name;
       var tdSel = el('td'), box = document.createElement('input');
       box.type = 'checkbox'; box.checked = !!S.sel[p.k]; box.disabled = !canRemind(p);
-      box.title = box.disabled ? (p.overdue > 0 ? 'No WhatsApp number' : 'No overdue amount') : 'Select for WhatsApp';
+      box.title = box.disabled ? (messageKind(p) > 0 ? 'No WhatsApp number' : 'No bill needs a reminder yet') : 'Select for WhatsApp';
       box.setAttribute('aria-label', 'Select ' + p.name);
       box.addEventListener('click', function (e) { e.stopPropagation(); });
       box.addEventListener('change', function () { if (box.checked) S.sel[p.k] = true; else delete S.sel[p.k]; updateSelBar(); renderHeadOnly(); });
@@ -423,6 +423,10 @@
     if (!contact.childNodes.length) contact.appendChild(el('span', 'muted small', 'No contact details in the sheet.'));
     body.appendChild(contact);
     body.appendChild(buildWaRow(p));
+    if (messageKind(p)) {
+      var det = el('details', 'preview'), sum = el('summary', '', 'Preview of the WhatsApp message (' + (messageKind(p) === 1 ? 'Message 1: friendly' : 'Message 2: firm') + ')');
+      det.appendChild(sum); det.appendChild(el('pre', '', reminderText(p))); body.appendChild(det);
+    }
     if (p.ad) body.appendChild(el('p', 'muted small', p.ad));
 
     // Stats
@@ -548,23 +552,56 @@
   var inr2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function todayIso() { return new Date(S.today * DAY).toISOString().slice(0, 10); }
 
-  /** Same message as the Apps Script report: oldest bill first, at most 10 bills. */
+  /* ---------- reminder rules ----------
+     Discount-type bill: Ref. No. starts with TD, DTP or DIS (any letter case, any ending).
+       30 to 45 days old -> Message 1 (friendly).  46 days or more -> Message 2 (firm).
+     Other bill: 60 days old or more -> Message 2.
+     "Days" is the Days column of the sheet (age of the bill). */
+  var DISCOUNT_REF = /^\s*(TD|DTP|DIS)/i;
+  var RULE = { discFrom: 30, discFirm: 46, otherFrom: 60, maxBills: 3 };
+
+  function isDiscountBill(b) { return DISCOUNT_REF.test(String(b.r || '')); }
+  function needsReminder(b) { return b.bal > 0 && b.n >= (isDiscountBill(b) ? RULE.discFrom : RULE.otherFrom); }
+  function remindBills(p) { return p.bills.filter(needsReminder).sort(function (a, b) { return b.n - a.n; }); }
+  /** 1 = friendly message (only discount bills of 30 to 45 days). 2 = firm message. 0 = no reminder. */
+  function messageKind(p) {
+    var list = remindBills(p);
+    if (!list.length) return 0;
+    return list.every(function (b) { return isDiscountBill(b) && b.n < RULE.discFirm; }) ? 1 : 2;
+  }
+
+  var inr2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   function reminderText(p) {
-    var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.od - a.od; });
-    var shown = bills.slice(0, 10), hidden = bills.slice(10);
-    var lines = ['Dear ' + p.name + ',', '', '⚠️ *OVERDUE PAYMENT WARNING*',
-      'Your payment is overdue. Please clear the amount below *immediately*. If payment is not received, we may hold further supply.',
-      '', '*Overdue bills (' + bills.length + '):*'];
-    shown.forEach(function (b, i) {
-      lines.push((i + 1) + '. Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.od + ' days | Rs. ' + inr2.format(b.bal));
-    });
-    if (hidden.length) {
-      lines.push('...and ' + hidden.length + ' more bill(s): Rs. ' + inr2.format(hidden.reduce(function (t, b) { return t + b.bal; }, 0)));
-    }
+    var kind = messageKind(p), bills = remindBills(p);
+    if (!kind) return '';
+    var shown = bills.slice(0, RULE.maxBills), hidden = bills.slice(RULE.maxBills);
     var total = bills.reduce(function (t, b) { return t + b.bal; }, 0);
-    lines.push('', '*Total overdue: Rs. ' + inr2.format(total) + '*', '(as on ' + showDate(todayIso()) + ')', '',
-      'Please pay today and send the payment details (UTR / cheque no.) in this chat. If you already paid, please ignore this message and send the details so we can update your account.');
-    if (SIGNATURE) lines.push('', 'Thank you,', SIGNATURE);
+    var oldest = bills[0].n;
+    var lines = ['Dear ' + p.name + ',', ''];
+
+    if (kind === 1) {
+      lines.push('Your payment is due. The oldest bill is ' + oldest + ' days old.', '');
+      shown.forEach(function (b, i) { lines.push((i + 1) + '. Bill ' + b.d + ' | Rs. ' + inr2.format(b.bal)); });
+    } else {
+      lines.push('⚠️ Your payment is overdue by ' + oldest + ' days.', '');
+      shown.forEach(function (b, i) { lines.push((i + 1) + '. Bill ' + b.d + ' | ' + b.n + ' days | Rs. ' + inr2.format(b.bal)); });
+    }
+    if (hidden.length) {
+      lines.push('...and ' + hidden.length + ' more bill' + (hidden.length === 1 ? '' : 's') + ': Rs. ' +
+        inr2.format(hidden.reduce(function (t, b) { return t + b.bal; }, 0)));
+    }
+
+    if (kind === 1) {
+      lines.push('', '*Total due: Rs. ' + inr2.format(total) + '*', '',
+        'Please pay this week and send the payment details in this chat.');
+    } else {
+      lines.push('', '*Total overdue: Rs. ' + inr2.format(total) + '*', '',
+        'Please pay today. We may hold new orders until we receive the payment.',
+        'Send the UTR or cheque number in this chat.',
+        'If you already paid, please send the details.');
+    }
+    lines.push('', kind === 1 ? 'Thank you,' : 'Regards,', SIGNATURE);
     return lines.join('\n');
   }
 
@@ -584,7 +621,7 @@
     if (!out.length) phones(p).forEach(function (d) { if (out.indexOf(d) === -1) out.push(d); });
     return out.slice(0, 10);
   }
-  function canRemind(p) { return p.overdue > 0 && partyNumbers(p).length > 0; }
+  function canRemind(p) { return messageKind(p) > 0 && partyNumbers(p).length > 0; }
   function waLink(phone, text) {
     return 'https://web.whatsapp.com/send?phone=' + phone + '&autosend=1&text=' + encodeURIComponent(text);
   }
@@ -659,7 +696,7 @@
     var row = el('div', 'wa-row'), nums = partyNumbers(p);
     row.appendChild(el('span', 'wa-title', 'WhatsApp'));
     if (!nums.length) { row.appendChild(el('span', 'muted small', 'No WhatsApp number in the "Whatsapp" tab.')); return row; }
-    if (p.overdue <= 0) { row.appendChild(el('span', 'muted small', 'No overdue bills, so no reminder.')); return row; }
+    if (!messageKind(p)) { row.appendChild(el('span', 'muted small', 'No bill needs a reminder yet (discount bills: 30+ days, other bills: 60+ days).')); return row; }
     var text = reminderText(p);
     nums.forEach(function (d, i) {
       var a = el('a', 'wa-chip'); a.href = waLink(d, text); a.target = 'whatsapp_web'; a.rel = 'noopener noreferrer';
