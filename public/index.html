@@ -82,6 +82,17 @@
     </section>
   </main>
 
+  <div class="selbar" id="selbar" hidden role="region" aria-label="Selected parties">
+    <div class="grow"><strong id="selCount"></strong><span class="muted small" id="selHint" style="display:block"></span></div>
+    <button type="button" class="btn" id="selClear">Clear</button>
+    <button type="button" class="btn wa-btn" id="selSend">WhatsApp selected</button>
+  </div>
+
+  <div class="runbar" id="runbar" hidden role="status" aria-live="polite">
+    <div class="grow"><span id="runText"></span><div class="bar"><i id="runBar"></i></div></div>
+    <button type="button" class="btn mini" id="runStop">Stop</button>
+  </div>
+
   <div class="scrim" id="scrim" hidden></div>
   <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" hidden>
     <div class="drawer-head">

@@ -4,6 +4,9 @@
   /* ---------- settings ---------- */
   var LOCAL_AGENT = 'UPENDRA SINGH';          // Local = this agent only. Other agents = Outstation.
   var PAGE_SIZE = 50;
+  var MAX_BATCH = 100;                       // the extension sends at most 100 messages in one run
+  var SIGNATURE = 'Accounts Department';
+  var APP = 'mis-overdue-wa';
   var STATUSES = ['Note', 'Called', 'Promise to pay', 'No response', 'Dispute', 'Escalated', 'Payment received'];
   var BUCKETS = [
     { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
@@ -20,7 +23,8 @@
     rows: [], remarks: [], configured: true, fetchedAt: 0,
     seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
     overdueOnly: true, followOnly: false,
-    sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0
+    sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
+    wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -181,6 +185,7 @@
     bills: function (p) { return p.odCount; },
     agent: function (p) { return (p.agent || '').toLowerCase(); },
     city: function (p) { return (p.city || '').toLowerCase(); },
+    wa: function (p) { return partyNumbers(p).length; },
     follow: function (p) { return p.remark && p.remark.followup ? p.remark.followup : '9999'; }
   };
   function sortParties(list) {
@@ -278,11 +283,24 @@
   var COLS = [
     { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
     { k: 'bills', l: 'Bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Oldest', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
-    { k: 'city', l: 'City', sm: 1 }, { k: 'follow', l: 'Latest remark' }
+    { k: 'city', l: 'City', sm: 1 }, { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Latest remark' }
   ];
 
   function renderHead() {
     var tr = el('tr');
+    var thSel = el('th'), all = document.createElement('input');
+    all.type = 'checkbox'; all.id = 'selAll'; all.title = 'Select all parties in this list that have an overdue amount and a WhatsApp number';
+    all.setAttribute('aria-label', 'Select all parties in the list');
+    var eligible = S.parties.filter(canRemind);
+    var picked = eligible.filter(function (p) { return S.sel[p.k]; }).length;
+    all.checked = eligible.length > 0 && picked === eligible.length;
+    all.indeterminate = picked > 0 && picked < eligible.length;
+    all.disabled = eligible.length === 0;
+    all.addEventListener('change', function () {
+      eligible.forEach(function (p) { if (all.checked) S.sel[p.k] = true; else delete S.sel[p.k]; });
+      renderTable();
+    });
+    thSel.appendChild(all); tr.appendChild(thSel);
     COLS.forEach(function (c) {
       var th = el('th', (c.num ? 'num ' : '') + (c.sm ? 'hide-sm' : ''));
       th.setAttribute('aria-sort', S.sort.key === c.k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
@@ -314,14 +332,20 @@
 
     if (!slice.length) {
       var tr0 = el('tr'), td0 = el('td', 'empty', S.rows.length ? 'No party matches these filters.' : 'No data.');
-      td0.colSpan = COLS.length; tr0.appendChild(td0); body.appendChild(tr0);
+      td0.colSpan = COLS.length + 1; tr0.appendChild(td0); body.appendChild(tr0);
     }
 
     slice.forEach(function (p) {
       var tr = el('tr', p.red ? 'critical' : '');
       tr.tabIndex = 0;
-      tr.setAttribute('role', 'button');
-      tr.setAttribute('aria-label', 'Open ' + p.name);
+      tr.title = 'Open ' + p.name;
+      var tdSel = el('td'), box = document.createElement('input');
+      box.type = 'checkbox'; box.checked = !!S.sel[p.k]; box.disabled = !canRemind(p);
+      box.title = box.disabled ? (p.overdue > 0 ? 'No WhatsApp number' : 'No overdue amount') : 'Select for WhatsApp';
+      box.setAttribute('aria-label', 'Select ' + p.name);
+      box.addEventListener('click', function (e) { e.stopPropagation(); });
+      box.addEventListener('change', function () { if (box.checked) S.sel[p.k] = true; else delete S.sel[p.k]; updateSelBar(); renderHeadOnly(); });
+      tdSel.appendChild(box); tr.appendChild(tdSel);
       var td = el('td'); td.appendChild(el('div', 'name', p.name));
       td.appendChild(el('div', 'sub', [p.area, p.state].filter(Boolean).join(', '))); tr.appendChild(td);
       tr.appendChild(el('td', 'num', p.overdue > 0 ? money(p.overdue) : '–'));
@@ -330,6 +354,7 @@
       tr.appendChild(el('td', 'num', p.maxOd ? p.maxOd + ' d' : '–'));
       tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
       tr.appendChild(el('td', 'hide-sm', p.city));
+      tr.appendChild(el('td', 'num hide-sm', String(partyNumbers(p).length || '–')));
       var rc = el('td');
       if (p.remark) {
         var line = el('div'); line.appendChild(remarkBadge(p.remark));
@@ -344,7 +369,7 @@
       }
       tr.appendChild(rc);
       tr.addEventListener('click', function () { openParty(p.k); });
-      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openParty(p.k); } });
+      tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openParty(p.k); } });
       body.appendChild(tr);
     });
 
@@ -356,7 +381,10 @@
     if (S.bucket) notes.push('Age: ' + BUCKETS.filter(function (b) { return b.id === S.bucket; })[0].label);
     if (S.agent) notes.push('Agent: ' + S.agent);
     $('filterNote').textContent = notes.join(' · ');
+    updateSelBar();
   }
+
+  function renderHeadOnly() { var all = $('selAll'); if (!all) return; var el2 = S.parties.filter(canRemind); var n = el2.filter(function (p) { return S.sel[p.k]; }).length; all.checked = el2.length > 0 && n === el2.length; all.indeterminate = n > 0 && n < el2.length; }
 
   /* ---------- drawer ---------- */
   var lastFocus = null;
@@ -387,19 +415,14 @@
 
     // Contacts
     var contact = el('div', 'contact');
-    phones(p).forEach(function (d) {
+    phones(p).slice(0, 2).forEach(function (d) {
       var tel = el('a', '', 'Call +' + d); tel.href = 'tel:+' + d; contact.appendChild(tel);
     });
-    var first = phones(p)[0];
-    if (first) {
-      var wa = el('a', 'wa', 'WhatsApp'); wa.href = 'https://wa.me/' + first + '?text=' + encodeURIComponent(reminderText(p));
-      wa.target = '_blank'; wa.rel = 'noopener noreferrer'; contact.appendChild(wa);
-    }
     if (p.em) { var m = el('a', '', p.em.split(/[,;\s]+/)[0]); m.href = 'mailto:' + p.em.split(/[,;\s]+/)[0]; contact.appendChild(m); }
     if (p.cp) contact.appendChild(el('span', 'muted small', 'Contact: ' + p.cp));
-    if (p.mo) contact.appendChild(el('span', 'muted small', p.mo));
     if (!contact.childNodes.length) contact.appendChild(el('span', 'muted small', 'No contact details in the sheet.'));
     body.appendChild(contact);
+    body.appendChild(buildWaRow(p));
     if (p.ad) body.appendChild(el('p', 'muted small', p.ad));
 
     // Stats
@@ -522,13 +545,136 @@
       });
   }
 
+  var inr2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function todayIso() { return new Date(S.today * DAY).toISOString().slice(0, 10); }
+
+  /** Same message as the Apps Script report: oldest bill first, at most 10 bills. */
   function reminderText(p) {
-    var lines = ['Dear ' + p.name + ',', '', 'Your payment is overdue. Please clear the amount below.', ''];
-    p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.od - a.od; }).slice(0, 10).forEach(function (b, i) {
-      lines.push((i + 1) + '. Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.od + ' days | Rs. ' + inr.format(Math.round(b.bal)));
+    var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.od - a.od; });
+    var shown = bills.slice(0, 10), hidden = bills.slice(10);
+    var lines = ['Dear ' + p.name + ',', '', '⚠️ *OVERDUE PAYMENT WARNING*',
+      'Your payment is overdue. Please clear the amount below *immediately*. If payment is not received, we may hold further supply.',
+      '', '*Overdue bills (' + bills.length + '):*'];
+    shown.forEach(function (b, i) {
+      lines.push((i + 1) + '. Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.od + ' days | Rs. ' + inr2.format(b.bal));
     });
-    lines.push('', 'Total overdue: Rs. ' + inr.format(Math.round(p.overdue)), '', 'Please send the payment details in this chat. Thank you.');
+    if (hidden.length) {
+      lines.push('...and ' + hidden.length + ' more bill(s): Rs. ' + inr2.format(hidden.reduce(function (t, b) { return t + b.bal; }, 0)));
+    }
+    var total = bills.reduce(function (t, b) { return t + b.bal; }, 0);
+    lines.push('', '*Total overdue: Rs. ' + inr2.format(total) + '*', '(as on ' + showDate(todayIso()) + ')', '',
+      'Please pay today and send the payment details (UTR / cheque no.) in this chat. If you already paid, please ignore this message and send the details so we can update your account.');
+    if (SIGNATURE) lines.push('', 'Thank you,', SIGNATURE);
     return lines.join('\n');
+  }
+
+  /* ---------- WhatsApp numbers ---------- */
+  function normPhone(raw) {
+    var first = String(raw == null ? '' : raw).split(/[,;/\n]/)[0];
+    var d = first.replace(/\D/g, '').replace(/^0+/, '');
+    if (d.length === 10) d = '91' + d;
+    return d.length >= 11 && d.length <= 15 ? d : '';
+  }
+  function showPhone(d) { return d.length === 12 && d.slice(0, 2) === '91' ? d.slice(2, 7) + ' ' + d.slice(7) : '+' + d; }
+
+  /** Numbers of a party: the "Whatsapp" tab first (up to 10). If the party is not there, the Data tab. */
+  function partyNumbers(p) {
+    var out = [], raw = S.wa[p.k];
+    if (raw) raw.forEach(function (n) { var d = normPhone(n); if (d && out.indexOf(d) === -1) out.push(d); });
+    if (!out.length) phones(p).forEach(function (d) { if (out.indexOf(d) === -1) out.push(d); });
+    return out.slice(0, 10);
+  }
+  function canRemind(p) { return p.overdue > 0 && partyNumbers(p).length > 0; }
+  function waLink(phone, text) {
+    return 'https://web.whatsapp.com/send?phone=' + phone + '&autosend=1&text=' + encodeURIComponent(text);
+  }
+
+  /* ---------- bulk sending with the Chrome extension ---------- */
+  function toExt(message) {
+    message.mis = 'wa-bridge'; message.app = APP;
+    try { window.postMessage(message, '*'); } catch (ignore) {}
+  }
+
+  function sendQueue(items) {
+    if (!items.length) return;
+    if (!S.ext) {
+      banner('The MIS WhatsApp extension (version 2.3) was not found in this browser. Download it, install it in Chrome, reload this page and try again: /wa-extension.zip', true);
+      return;
+    }
+    var list = items.slice(0, MAX_BATCH);
+    // Open (or reuse) the WhatsApp Web tab. The panel there asks you to press "Start sending".
+    window.open('https://web.whatsapp.com/', 'whatsapp_web');
+    toExt({ type: 'queue', items: list });
+    banner('Go to the WhatsApp tab and press "Start sending". ' + list.length + ' message(s) are ready' +
+      (items.length > list.length ? ' (maximum ' + MAX_BATCH + ' per run; run again for the rest).' : '.'), false);
+  }
+
+  function itemsFor(parties) {
+    var out = [];
+    parties.forEach(function (p) {
+      var text = reminderText(p), nums = partyNumbers(p);
+      nums.forEach(function (d, i) { out.push({ name: p.name + (nums.length > 1 ? ' (' + (i + 1) + ')' : ''), phone: d, text: text }); });
+    });
+    return out;
+  }
+
+  function onRunState(run) {
+    S.run = run;
+    var box = $('runbar');
+    if (!run || run.single) { box.hidden = true; return; }
+    var total = run.items.length, sent = 0, failed = 0;
+    run.items.forEach(function (it) { if (it.state === 'sent') sent++; else if (it.state === 'failed' || it.state === 'invalid') failed++; });
+    var label = { pending: 'Waiting for "Start sending" in the WhatsApp tab', running: 'Sending', done: 'Finished', stopped: 'Stopped' }[run.status] || run.status;
+    $('runText').textContent = label + ' – sent ' + sent + ' of ' + total + (failed ? ', failed ' + failed : '') + (run.note ? '. ' + run.note : '');
+    $('runBar').style.width = Math.round((sent + failed) / Math.max(total, 1) * 100) + '%';
+    $('runStop').hidden = !(run.status === 'running' || run.status === 'pending');
+    box.hidden = false;
+  }
+
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.mis !== 'wa-ext') return;
+    if (d.type === 'ready') { S.ext = true; S.extChecked = true; toExt({ type: 'status' }); }
+    else if (d.type === 'progress') onRunState(d.state);
+    else if (d.type === 'error') banner(d.message, true);
+  });
+
+  /* ---------- selection (main page) ---------- */
+  function selectedParties() {
+    return S.parties.filter(function (p) { return S.sel[p.k] && canRemind(p); });
+  }
+  function updateSelBar() {
+    var parties = selectedParties();
+    var numbers = parties.reduce(function (t, p) { return t + partyNumbers(p).length; }, 0);
+    var bar = $('selbar');
+    bar.hidden = parties.length === 0;
+    if (!parties.length) return;
+    $('selCount').textContent = plural(parties.length, 'party').replace('partys', 'parties') + ' selected · ' + plural(numbers, 'number');
+    $('selHint').textContent = numbers > MAX_BATCH ? 'Maximum ' + MAX_BATCH + ' messages per run. The first ' + MAX_BATCH + ' are sent. Run again for the rest.' :
+      (S.ext ? 'Sent one by one with a pause between messages.' : S.extChecked ? 'Extension not found. Install version 2.3 to send in bulk.' : 'Checking the extension…');
+    $('selSend').textContent = 'WhatsApp selected (' + Math.min(numbers, MAX_BATCH) + ')';
+  }
+
+  function buildWaRow(p) {
+    var row = el('div', 'wa-row'), nums = partyNumbers(p);
+    row.appendChild(el('span', 'wa-title', 'WhatsApp'));
+    if (!nums.length) { row.appendChild(el('span', 'muted small', 'No WhatsApp number in the "Whatsapp" tab.')); return row; }
+    if (p.overdue <= 0) { row.appendChild(el('span', 'muted small', 'No overdue bills, so no reminder.')); return row; }
+    var text = reminderText(p);
+    nums.forEach(function (d, i) {
+      var a = el('a', 'wa-chip'); a.href = waLink(d, text); a.target = 'whatsapp_web'; a.rel = 'noopener noreferrer';
+      a.title = 'Send the reminder to +' + d;
+      a.setAttribute('aria-label', 'WhatsApp number ' + (i + 1) + ': ' + showPhone(d));
+      a.appendChild(el('b', '', String(i + 1))); a.appendChild(el('span', '', showPhone(d)));
+      row.appendChild(a);
+    });
+    if (nums.length > 1) {
+      var all = el('button', 'btn wa-all', 'WhatsApp all (' + nums.length + ')'); all.type = 'button';
+      all.title = 'Send the reminder to all ' + nums.length + ' numbers, one by one';
+      all.addEventListener('click', function () { sendQueue(itemsFor([p])); });
+      row.appendChild(all);
+    }
+    return row;
   }
 
   function buildForm(p) {
@@ -645,8 +791,11 @@
     var url = '/api/data' + (force ? '?t=' + Date.now() : '');
     return Promise.all([
       fetch(url).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Cannot load data.'); return j; }); }),
-      fetch('/api/remarks' + (force ? '?t=' + Date.now() : '')).then(function (r) { return r.json(); }).catch(function () { return { items: [], configured: false, failed: true }; })
+      fetch('/api/remarks' + (force ? '?t=' + Date.now() : '')).then(function (r) { return r.json(); }).catch(function () { return { items: [], configured: false, failed: true }; }),
+      fetch('/api/whatsapp' + (force ? '?t=' + Date.now() : '')).then(function (r) { return r.json(); }).catch(function () { return { items: [] }; })
     ]).then(function (res) {
+      S.wa = {};
+      (res[2].items || []).forEach(function (it) { S.wa[String(it.n).replace(/\s+/g, ' ').trim().toUpperCase()] = it.p; });
       S.rows = res[0].rows; S.fetchedAt = res[0].fetchedAt;
       prepare(S.rows);
       var server = (res[1].items || []);
@@ -683,6 +832,9 @@
       $('q').value = ''; $('fOverdue').checked = true; $('fFollow').checked = false; fillFilters(); update();
     });
     $('export').addEventListener('click', exportCsv);
+    $('selSend').addEventListener('click', function () { sendQueue(itemsFor(selectedParties())); });
+    $('selClear').addEventListener('click', function () { S.sel = {}; renderTable(); });
+    $('runStop').addEventListener('click', function () { toExt({ type: 'stop' }); });
     $('refresh').addEventListener('click', function () { load(true); });
     $('prev').addEventListener('click', function () { S.page--; renderTable(); $('parties').scrollIntoView(); });
     $('next').addEventListener('click', function () { S.page++; renderTable(); $('parties').scrollIntoView(); });
@@ -710,5 +862,9 @@
   else if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
 
   bind();
+  // Look for the extension. It answers within a moment when it is installed.
+  toExt({ type: 'ping' });
+  setTimeout(function () { if (!S.ext) toExt({ type: 'ping' }); }, 700);
+  setTimeout(function () { S.extChecked = true; updateSelBar(); }, 1600);
   load(false);
 })();

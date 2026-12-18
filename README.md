@@ -64,3 +64,11 @@ Each remark in the party panel has **Edit** and **Delete** buttons.
 - Delete does not remove the row. It writes the time in the column `Deleted`. The dashboard hides the remark. To restore it, clear that cell.
 
 After you change `apps-script/Remarks.gs`, deploy a new version: **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The web app URL stays the same.
+
+## WhatsApp reminders
+
+Numbers come from the tab **Whatsapp**: `Party | Whatsapp 1 … Whatsapp 10`. The party name must be the same as the Account name in Data. If a party is not in that tab, the dashboard uses the mobile or phone from Data.
+
+- **Party panel:** one button for each number (1 to 10). A button opens WhatsApp Web with the reminder. **WhatsApp all** sends to all numbers of the party, one by one.
+- **Main list:** select parties with the check boxes, then press **WhatsApp selected**. The message goes to all numbers of each selected party. Only parties with an overdue amount and a number can be selected.
+- Bulk sending needs the Chrome extension in `extension/` (version 2.3, also at `/wa-extension.zip`). Install it in `chrome://extensions` (Developer mode > Load unpacked), then reload the dashboard. WhatsApp Web must be logged in. Press **Start sending** in the WhatsApp tab. The extension sends at most 100 messages in one run, with a pause of 10 to 25 seconds between messages.
