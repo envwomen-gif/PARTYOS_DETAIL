@@ -47,7 +47,7 @@ Until this is done, a remark is saved in the browser only (a yellow banner shows
 
 ## Remarks tab columns
 
-`Time | ID | Key | Account | Doc No | Status | Remark | Follow-up | By`
+`Time | ID | Key | Account | Doc No | Status | Remark | Follow-up | By | Edited | Deleted`
 
 Each remark is a new row. The newest row for a party is the "latest remark". A remark with an empty Doc No is for the whole account.
 
@@ -56,3 +56,11 @@ Each remark is a new row. The newest row for a party is the "latest remark". A r
 ```bash
 vercel dev
 ```
+
+## Edit and delete
+
+Each remark in the party panel has **Edit** and **Delete** buttons.
+- Edit changes the status, the remark and the follow-up date. The tab column `Edited` shows when and by whom.
+- Delete does not remove the row. It writes the time in the column `Deleted`. The dashboard hides the remark. To restore it, clear that cell.
+
+After you change `apps-script/Remarks.gs`, deploy a new version: **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The web app URL stays the same.

@@ -376,7 +376,7 @@
     $('dClose').focus();
   }
   function closeParty() {
-    S.open = null; $('scrim').hidden = true; $('drawer').hidden = true;
+    S.open = null; S.editId = null; $('scrim').hidden = true; $('drawer').hidden = true;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
 
@@ -444,15 +444,82 @@
     var tl = el('div', 'timeline');
     if (!mine.length) tl.appendChild(el('div', 'empty', 'No remarks yet.'));
     mine.forEach(function (r) {
+      if (S.editId === r.id) { tl.appendChild(buildEditForm(p, r)); return; }
       var d = el('div', 'tl'), meta = el('div', 'meta');
       meta.appendChild(remarkBadge(r));
       meta.appendChild(el('span', '', r.time + (r.by ? ' · ' + r.by : '')));
       meta.appendChild(el('span', '', r.doc ? 'Bill ' + r.doc : 'Whole account'));
       if (r.followup) meta.appendChild(el('span', 'badge ' + (followDue(r) ? 'red' : ''), 'Follow-up ' + showDate(r.followup)));
+      if (r.edited) meta.appendChild(el('span', 'muted', 'Edited ' + r.edited));
       if (r.local) meta.appendChild(el('span', 'badge amber', 'This browser only'));
-      d.appendChild(meta); d.appendChild(el('p', '', r.remark)); tl.appendChild(d);
+      d.appendChild(meta); d.appendChild(el('p', '', r.remark));
+
+      var acts = el('div', 'acts');
+      var eb = el('button', 'btn mini', 'Edit'); eb.type = 'button';
+      eb.addEventListener('click', function () { S.editId = r.id; renderDrawer(p); });
+      var db = el('button', 'btn mini danger', 'Delete'); db.type = 'button';
+      db.addEventListener('click', function () { deleteRemark(p, r, db); });
+      acts.appendChild(eb); acts.appendChild(db); d.appendChild(acts);
+      tl.appendChild(d);
     });
     body.appendChild(tl);
+  }
+
+
+  function buildEditForm(p, r) {
+    var f = el('form', 'form tl-edit');
+    f.innerHTML =
+      '<div class="row">' +
+      '<label>Status<select class="eStatus"></select></label>' +
+      '<label>Follow-up date<input type="date" class="eDate"></label>' +
+      '</div>' +
+      '<label>Remark<textarea class="eText" maxlength="1000" required></textarea></label>' +
+      '<div><button class="btn primary mini" type="submit">Save changes</button> ' +
+      '<button class="btn mini" type="button" data-cancel>Cancel</button> <span class="muted small eMsg" role="status"></span></div>';
+    var st = f.querySelector('.eStatus');
+    STATUSES.forEach(function (x) { var o = document.createElement('option'); o.textContent = x; st.appendChild(o); });
+    st.value = r.status; f.querySelector('.eDate').value = r.followup || ''; f.querySelector('.eText').value = r.remark;
+    f.querySelector('[data-cancel]').addEventListener('click', function () { S.editId = null; renderDrawer(p); });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = f.querySelector('.eText').value.trim(), msg = f.querySelector('.eMsg'), btn = f.querySelector('button[type=submit]');
+      if (!text) { msg.textContent = 'Write a remark first.'; return; }
+      var ch = { status: st.value, followup: f.querySelector('.eDate').value, remark: text, by: localStorage.getItem('partyos.by') || '' };
+      btn.disabled = true; msg.textContent = 'Saving…';
+      changeRemark(r, 'PUT', Object.assign({ id: r.id }, ch)).then(function (item) {
+        r.status = ch.status; r.followup = ch.followup; r.remark = text;
+        r.edited = (item && item.edited) || (istStamp() + (ch.by ? ' · ' + ch.by : ''));
+        S.editId = null; afterSave(p);
+      }).catch(function (err) { btn.disabled = false; msg.textContent = 'Not saved: ' + err.message; });
+    });
+    return f;
+  }
+
+  function deleteRemark(p, r, btn) {
+    if (!confirm('Delete this remark?\n\n"' + r.remark.slice(0, 120) + '"')) return;
+    btn.disabled = true; btn.textContent = 'Deleting…';
+    changeRemark(r, 'DELETE', { id: r.id, by: localStorage.getItem('partyos.by') || '' }).then(function () {
+      S.remarks = S.remarks.filter(function (x) { return x.id !== r.id; });
+      afterSave(p);
+    }).catch(function (err) { btn.disabled = false; btn.textContent = 'Delete'; alert('Not deleted: ' + err.message); });
+  }
+
+  /** Edit or delete one remark. A browser-only remark changes in this browser only. */
+  function changeRemark(r, method, payload) {
+    if (r.local) {
+      var list = loadLocal();
+      list = method === 'DELETE'
+        ? list.filter(function (x) { return x.id !== r.id; })
+        : list.map(function (x) { return x.id === r.id ? Object.assign(x, payload, { id: r.id }) : x; });
+      localStorage.setItem('partyos.local', JSON.stringify(list));
+      return Promise.resolve(null);
+    }
+    return fetch('/api/remarks', { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, j: j }; }); })
+      .then(function (res) {
+        if (res.j && res.j.ok) return res.j.item || null;
+        throw new Error((res.j && res.j.error) || 'Request failed.');
+      });
   }
 
   function reminderText(p) {

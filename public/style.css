@@ -134,3 +134,8 @@ td .remark-cell { max-width: 280px; font-size: 12px; overflow: hidden; display: 
 
 .form select, .form input, .form textarea { width: 100%; min-width: 0; }
 .drawer .table-wrap { max-height: none; }
+
+.tl .acts { display: flex; gap: 6px; margin-top: 8px; }
+.btn.danger { color: var(--red); }
+.btn.danger:hover:not(:disabled) { border-color: var(--red); }
+.tl-edit { border-left: 4px solid var(--amber); }
