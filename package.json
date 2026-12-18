@@ -1,0 +1,8 @@
+{
+  "name": "partyos-detail",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Party outstanding and overdue dashboard. Reads a Google Sheet. Saves remarks in the Remarks tab.",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/" }
+}

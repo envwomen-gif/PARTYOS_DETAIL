@@ -1,0 +1,647 @@
+(function () {
+  'use strict';
+
+  /* ---------- settings ---------- */
+  var LOCAL_AGENT = 'UPENDRA SINGH';          // Local = this agent only. Other agents = Outstation.
+  var PAGE_SIZE = 50;
+  var STATUSES = ['Note', 'Called', 'Promise to pay', 'No response', 'Dispute', 'Escalated', 'Payment received'];
+  var BUCKETS = [
+    { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
+    { id: 'b30', label: '1 – 30 days', min: 1, max: 30, tone: '#8a74c9' },
+    { id: 'b60', label: '31 – 60 days', min: 31, max: 60, tone: '#c9822b' },
+    { id: 'b90', label: '61 – 90 days', min: 61, max: 90, tone: '#d4572f' },
+    { id: 'b90p', label: 'Over 90 days', min: 91, max: Infinity, tone: 'var(--red)' }
+  ];
+  // Red rule (same as the Apps Script report): "TD" or "DIS" in Doc/Ref and Days >= 30, or Days >= 60.
+  var RED_TOKEN = /TD|DIS/i, RED_DAYS_TOKEN = 30, RED_DAYS_OTHER = 60;
+
+  /* ---------- state ---------- */
+  var S = {
+    rows: [], remarks: [], configured: true, fetchedAt: 0,
+    seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
+    overdueOnly: true, followOnly: false,
+    sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var DAY = 86400000;
+
+  /* ---------- helpers ---------- */
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function dayNum(iso) {
+    if (!iso) return null;
+    var p = iso.split('-');
+    return Date.UTC(+p[0], +p[1] - 1, +p[2]) / DAY;
+  }
+  function todayNum() {
+    // Today in India time, so it matches the sheet.
+    var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    return dayNum(p);
+  }
+  function istStamp() {
+    var f = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date()).reduce(function (a, p) { a[p.type] = p.value; return a; }, {});
+    return f.year + '-' + f.month + '-' + f.day + ' ' + f.hour + ':' + f.minute + ':' + f.second;
+  }
+  var inr = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+  function money(n) { return (n < 0 ? '-' : '') + '₹' + inr.format(Math.abs(Math.round(n))); }
+  function compact(n) {
+    var a = Math.abs(n), s = n < 0 ? '-' : '';
+    if (a >= 1e7) return s + '₹' + (a / 1e7).toFixed(2) + ' Cr';
+    if (a >= 1e5) return s + '₹' + (a / 1e5).toFixed(2) + ' L';
+    return s + '₹' + inr.format(Math.round(a));
+  }
+  function showDate(iso) {
+    if (!iso) return '';
+    var p = iso.slice(0, 10).split('-');
+    return p[2] + '-' + p[1] + '-' + p[0];
+  }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function keyOf(account, doc) { return String(account).trim().toUpperCase() + '||' + String(doc || '').trim().toUpperCase(); }
+  function phones(party) {
+    var out = [];
+    [party.mo, party.ph].forEach(function (text) {
+      String(text || '').split(/[,;/]/).forEach(function (part) {
+        var m = part.match(/\d[\d\s-]{8,}\d/);
+        if (!m) return;
+        var d = m[0].replace(/\D/g, '').replace(/^0+/, '');
+        if (d.length === 10) d = '91' + d;
+        if (d.length >= 11 && d.length <= 15 && out.indexOf(d) === -1) out.push(d);
+      });
+    });
+    return out;
+  }
+  function isLocal(agent) { return String(agent || '').trim().toUpperCase() === LOCAL_AGENT; }
+
+  /* ---------- derive ---------- */
+  function prepare(rows) {
+    S.today = todayNum();
+    rows.forEach(function (r) {
+      var due = dayNum(r.du);
+      r.od = due == null ? null : S.today - due;                   // overdue days
+      r.overdue = r.bal > 0 && r.od != null && r.od > 0;
+      r.credit = r.bal < 0;
+      r.local = isLocal(r.ag);
+      r.key = keyOf(r.a, r.d);
+      r.red = r.overdue && ((RED_TOKEN.test(r.r) || RED_TOKEN.test(r.d)) ? r.n >= RED_DAYS_TOKEN : r.n >= RED_DAYS_OTHER);
+      r.bucket = r.overdue ? bucketOf(r.od) : (r.bal > 0 ? 'notdue' : '');
+    });
+  }
+  function bucketOf(days) {
+    for (var i = 0; i < BUCKETS.length; i++) if (days >= BUCKETS[i].min && days <= BUCKETS[i].max) return BUCKETS[i].id;
+    return 'notdue';
+  }
+
+  function latestRemarks() {
+    var byParty = {}, byKey = {};
+    S.remarks.forEach(function (r) {            // sorted oldest first, so the last one wins
+      byKey[r.key] = r;
+      var pk = r.account.trim().toUpperCase();
+      byParty[pk] = r;
+    });
+    return { byParty: byParty, byKey: byKey };
+  }
+
+  function segmentRows() {
+    return S.rows.filter(function (r) {
+      return S.seg === 'all' || (S.seg === 'local' ? r.local : !r.local);
+    });
+  }
+
+  function buildParties(rows) {
+    var map = {}, list = [];
+    rows.forEach(function (r) {
+      var k = r.a.toUpperCase();
+      var p = map[k];
+      if (!p) {
+        p = map[k] = { name: r.a, k: k, bills: [], bal: 0, overdue: 0, credit: 0, count: 0, odCount: 0,
+          maxOd: 0, agent: '', city: '', state: '', area: '', mo: '', ph: '', cp: '', em: '', ad: '', red: false };
+        list.push(p);
+      }
+      p.bills.push(r);
+      p.bal += r.bal;
+      if (r.overdue) { p.overdue += r.bal; p.odCount++; p.maxOd = Math.max(p.maxOd, r.od); if (r.red) p.red = true; }
+      if (r.credit) p.credit += r.bal;
+      p.count++;
+      ['ag:agent', 'ci:city', 'st:state', 'ar:area', 'mo:mo', 'ph:ph', 'cp:cp', 'em:em', 'ad:ad'].forEach(function (pair) {
+        var s = pair.split(':');
+        if (!p[s[1]] && r[s[0]]) p[s[1]] = r[s[0]];
+      });
+    });
+    return list;
+  }
+
+  function followDue(remark) {
+    return !!(remark && remark.followup && remark.status !== 'Payment received' && dayNum(remark.followup) <= S.today);
+  }
+
+  function compute() {
+    var seg = segmentRows();
+    var rows = seg.filter(function (r) {
+      return (!S.agent || (r.ag || '(No agent)') === S.agent) &&
+        (!S.state || r.st === S.state) && (!S.city || r.ci === S.city);
+    });
+    S.scopeRows = rows;
+    var latest = latestRemarks();
+    S.latest = latest;
+
+    var q = S.q.trim().toLowerCase();
+    var parties = buildParties(rows).filter(function (p) {
+      if (S.overdueOnly && p.overdue <= 0) return false;
+      if (S.bucket && !p.bills.some(function (b) { return b.bucket === S.bucket && b.overdue; })) return false;
+      if (S.followOnly && !followDue(latest.byParty[p.k])) return false;
+      if (q) {
+        var hay = (p.name + ' ' + p.city + ' ' + p.state + ' ' + p.area + ' ' + p.agent).toLowerCase();
+        if (hay.indexOf(q) === -1 && !p.bills.some(function (b) { return (b.d + ' ' + b.r).toLowerCase().indexOf(q) !== -1; })) return false;
+      }
+      return true;
+    });
+    parties.forEach(function (p) { p.remark = latest.byParty[p.k] || null; });
+    sortParties(parties);
+    S.parties = parties;
+  }
+
+  var SORT = {
+    name: function (p) { return p.name.toLowerCase(); },
+    overdue: function (p) { return p.overdue; },
+    bal: function (p) { return p.bal; },
+    oldest: function (p) { return p.maxOd; },
+    bills: function (p) { return p.odCount; },
+    agent: function (p) { return (p.agent || '').toLowerCase(); },
+    city: function (p) { return (p.city || '').toLowerCase(); },
+    follow: function (p) { return p.remark && p.remark.followup ? p.remark.followup : '9999'; }
+  };
+  function sortParties(list) {
+    var f = SORT[S.sort.key] || SORT.overdue, d = S.sort.dir;
+    list.sort(function (a, b) {
+      var x = f(a), y = f(b);
+      return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * d;
+    });
+  }
+
+  /* ---------- render: KPIs and charts ---------- */
+  function renderKpis() {
+    var rows = S.scopeRows;
+    var od = 0, odBills = 0, notDue = 0, credit = 0, red = 0, parties = {}, oldest = 0, over60 = 0, net = 0;
+    rows.forEach(function (r) {
+      net += r.bal;
+      if (r.overdue) { od += r.bal; odBills++; parties[r.a.toUpperCase()] = 1; oldest = Math.max(oldest, r.od); if (r.od > 60) over60 += r.bal; if (r.red) red += r.bal; }
+      else if (r.bal > 0) notDue += r.bal;
+      if (r.credit) credit += r.bal;
+    });
+    var follow = 0;
+    Object.keys(S.latest.byParty).forEach(function (k) { if (followDue(S.latest.byParty[k]) && rows.some(function (r) { return r.a.toUpperCase() === k && r.overdue; })) follow++; });
+
+    var cards = [
+      { c: 'red', l: 'Overdue', v: compact(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
+      { c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
+      { c: '', l: 'Not yet due', v: compact(notDue), s: 'Bills with a future due date' },
+      { c: 'red', l: 'Over 60 days', v: compact(over60), s: 'Overdue more than 60 days' },
+      { c: 'red', l: 'Critical (red rule)', v: compact(red), s: 'Same rule as the Overdue Report' },
+      { c: 'green', l: 'Credits on account', v: compact(credit), s: 'Credit notes and unadjusted receipts' },
+      { c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest overdue: ' + oldest + ' days' : 'No overdue bills' }
+    ];
+    var box = $('kpis');
+    box.textContent = '';
+    cards.forEach(function (c) {
+      var k = el('div', 'kpi ' + c.c);
+      k.appendChild(el('div', 'label', c.l));
+      k.appendChild(el('div', 'value', c.v));
+      k.appendChild(el('div', 'sub', c.s));
+      box.appendChild(k);
+    });
+  }
+
+  function barRows(host, items, opts) {
+    host.textContent = '';
+    if (!items.length) { host.appendChild(el('div', 'empty', 'No overdue data.')); return; }
+    var max = Math.max.apply(null, items.map(function (i) { return Math.abs(i.value); })) || 1;
+    items.forEach(function (i) {
+      var b = el('button', 'bar-row' + (i.on ? ' on' : ''));
+      b.type = 'button';
+      b.title = i.label + ': ' + money(i.value);
+      b.setAttribute('aria-label', i.label + ', ' + money(i.value));
+      b.appendChild(el('span', 'bar-label', i.label));
+      var track = el('span', 'bar-track'), fill = el('span', 'bar-fill');
+      fill.style.width = Math.max(1, Math.abs(i.value) / max * 100) + '%';
+      if (i.tone) fill.style.background = i.tone;
+      track.appendChild(fill);
+      b.appendChild(track);
+      b.appendChild(el('span', 'bar-val', compact(i.value)));
+      b.addEventListener('click', function () { opts.onClick(i); });
+      host.appendChild(b);
+    });
+  }
+
+  function renderCharts() {
+    var rows = S.scopeRows;
+    var ageSum = {}, agent = {}, party = {};
+    BUCKETS.forEach(function (b) { ageSum[b.id] = 0; });
+    rows.forEach(function (r) {
+      if (r.bal > 0) ageSum[r.bucket] = (ageSum[r.bucket] || 0) + r.bal;
+      if (r.overdue) {
+        var ag = r.ag || '(No agent)';
+        agent[ag] = (agent[ag] || 0) + r.bal;
+        party[r.a] = (party[r.a] || 0) + r.bal;
+      }
+    });
+
+    barRows($('chartAge'), BUCKETS.map(function (b) {
+      return { label: b.label, value: ageSum[b.id], tone: b.tone, id: b.id, on: S.bucket === b.id };
+    }), { onClick: function (i) {
+      if (i.id === 'notdue') { S.overdueOnly = false; $('fOverdue').checked = false; }
+      S.bucket = S.bucket === i.id ? '' : i.id; S.page = 0; update();
+    } });
+
+    var topParties = Object.keys(party).map(function (k) { return { label: k, value: party[k] }; })
+      .sort(function (a, b) { return b.value - a.value; }).slice(0, 10);
+    barRows($('chartParty'), topParties, { onClick: function (i) { openParty(i.label.toUpperCase()); } });
+
+    var agents = Object.keys(agent).map(function (k) { return { label: k, value: agent[k], on: S.agent === k }; })
+      .sort(function (a, b) { return b.value - a.value; }).slice(0, 10);
+    barRows($('chartAgent'), agents, { onClick: function (i) { S.agent = S.agent === i.label ? '' : i.label; $('fAgent').value = S.agent; S.page = 0; update(); } });
+  }
+
+  /* ---------- render: table ---------- */
+  var COLS = [
+    { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
+    { k: 'bills', l: 'Bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Oldest', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
+    { k: 'city', l: 'City', sm: 1 }, { k: 'follow', l: 'Latest remark' }
+  ];
+
+  function renderHead() {
+    var tr = el('tr');
+    COLS.forEach(function (c) {
+      var th = el('th', (c.num ? 'num ' : '') + (c.sm ? 'hide-sm' : ''));
+      th.setAttribute('aria-sort', S.sort.key === c.k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
+      var b = el('button', '', c.l + (S.sort.key === c.k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''));
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        S.sort = { key: c.k, dir: S.sort.key === c.k ? -S.sort.dir : (c.k === 'name' || c.k === 'agent' || c.k === 'city' || c.k === 'follow' ? 1 : -1) };
+        S.page = 0; compute(); renderTable();
+      });
+      th.appendChild(b);
+      tr.appendChild(th);
+    });
+    var h = $('table').tHead; h.textContent = ''; h.appendChild(tr);
+  }
+
+  function remarkBadge(r) {
+    if (!r) return null;
+    var tone = r.status === 'Payment received' ? 'green' : r.status === 'Dispute' || r.status === 'Escalated' ? 'red' : r.status === 'Promise to pay' ? 'amber' : '';
+    return el('span', 'badge ' + tone, r.status);
+  }
+
+  function renderTable() {
+    renderHead();
+    var body = $('table').tBodies[0];
+    body.textContent = '';
+    var total = S.parties.length, pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    S.page = Math.min(S.page, pages - 1);
+    var slice = S.parties.slice(S.page * PAGE_SIZE, (S.page + 1) * PAGE_SIZE);
+
+    if (!slice.length) {
+      var tr0 = el('tr'), td0 = el('td', 'empty', S.rows.length ? 'No party matches these filters.' : 'No data.');
+      td0.colSpan = COLS.length; tr0.appendChild(td0); body.appendChild(tr0);
+    }
+
+    slice.forEach(function (p) {
+      var tr = el('tr', p.red ? 'critical' : '');
+      tr.tabIndex = 0;
+      tr.setAttribute('role', 'button');
+      tr.setAttribute('aria-label', 'Open ' + p.name);
+      var td = el('td'); td.appendChild(el('div', 'name', p.name));
+      td.appendChild(el('div', 'sub', [p.area, p.state].filter(Boolean).join(', '))); tr.appendChild(td);
+      tr.appendChild(el('td', 'num', p.overdue > 0 ? money(p.overdue) : '–'));
+      tr.appendChild(el('td', 'num hide-sm' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
+      tr.appendChild(el('td', 'num hide-sm', String(p.odCount)));
+      tr.appendChild(el('td', 'num', p.maxOd ? p.maxOd + ' d' : '–'));
+      tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
+      tr.appendChild(el('td', 'hide-sm', p.city));
+      var rc = el('td');
+      if (p.remark) {
+        var line = el('div'); line.appendChild(remarkBadge(p.remark));
+        if (p.remark.followup) {
+          var fb = el('span', 'badge ' + (followDue(p.remark) ? 'red' : ''), ' Follow-up ' + showDate(p.remark.followup));
+          fb.textContent = 'Follow-up ' + showDate(p.remark.followup); fb.style.marginLeft = '6px'; line.appendChild(fb);
+        }
+        rc.appendChild(line);
+        rc.appendChild(el('div', 'remark-cell', p.remark.remark));
+      } else {
+        rc.appendChild(el('span', 'muted small', 'No remark'));
+      }
+      tr.appendChild(rc);
+      tr.addEventListener('click', function () { openParty(p.k); });
+      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openParty(p.k); } });
+      body.appendChild(tr);
+    });
+
+    $('pageInfo').textContent = total ? 'Showing ' + (S.page * PAGE_SIZE + 1) + '–' + (S.page * PAGE_SIZE + slice.length) + ' of ' + plural(total, 'party').replace('partys', 'parties') : '';
+    $('prev').disabled = S.page === 0;
+    $('next').disabled = S.page >= pages - 1;
+
+    var notes = [];
+    if (S.bucket) notes.push('Age: ' + BUCKETS.filter(function (b) { return b.id === S.bucket; })[0].label);
+    if (S.agent) notes.push('Agent: ' + S.agent);
+    $('filterNote').textContent = notes.join(' · ');
+  }
+
+  /* ---------- drawer ---------- */
+  var lastFocus = null;
+  function findParty(k) {
+    var rows = segmentRows().filter(function (r) { return r.a.toUpperCase() === k; });
+    if (!rows.length) rows = S.rows.filter(function (r) { return r.a.toUpperCase() === k; });
+    return rows.length ? buildParties(rows)[0] : null;
+  }
+
+  function openParty(k) {
+    var p = findParty(k);
+    if (!p) return;
+    S.open = k;
+    lastFocus = document.activeElement;
+    renderDrawer(p);
+    $('scrim').hidden = false; $('drawer').hidden = false;
+    $('dClose').focus();
+  }
+  function closeParty() {
+    S.open = null; $('scrim').hidden = true; $('drawer').hidden = true;
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+
+  function renderDrawer(p) {
+    $('dTitle').textContent = p.name;
+    $('dSub').textContent = [p.area, p.city, p.state].filter(Boolean).join(', ') + (p.agent ? ' · Agent: ' + p.agent : '');
+    var body = $('dBody'); body.textContent = '';
+
+    // Contacts
+    var contact = el('div', 'contact');
+    phones(p).forEach(function (d) {
+      var tel = el('a', '', 'Call +' + d); tel.href = 'tel:+' + d; contact.appendChild(tel);
+    });
+    var first = phones(p)[0];
+    if (first) {
+      var wa = el('a', 'wa', 'WhatsApp'); wa.href = 'https://wa.me/' + first + '?text=' + encodeURIComponent(reminderText(p));
+      wa.target = '_blank'; wa.rel = 'noopener noreferrer'; contact.appendChild(wa);
+    }
+    if (p.em) { var m = el('a', '', p.em.split(/[,;\s]+/)[0]); m.href = 'mailto:' + p.em.split(/[,;\s]+/)[0]; contact.appendChild(m); }
+    if (p.cp) contact.appendChild(el('span', 'muted small', 'Contact: ' + p.cp));
+    if (p.mo) contact.appendChild(el('span', 'muted small', p.mo));
+    if (!contact.childNodes.length) contact.appendChild(el('span', 'muted small', 'No contact details in the sheet.'));
+    body.appendChild(contact);
+    if (p.ad) body.appendChild(el('p', 'muted small', p.ad));
+
+    // Stats
+    var stats = el('div', 'stats');
+    [['Overdue', money(p.overdue)], ['Net balance', money(p.bal)], ['Overdue bills', String(p.odCount)], ['Oldest', p.maxOd ? p.maxOd + ' days' : '–']]
+      .forEach(function (s) { var d = el('div'); d.appendChild(el('span', 'muted small', s[0])); d.appendChild(el('b', '', s[1])); stats.appendChild(d); });
+    body.appendChild(stats);
+
+    // Bills
+    var bills = p.bills.slice().sort(function (a, b) { return (b.od == null ? -1e9 : b.od) - (a.od == null ? -1e9 : a.od); });
+    var wrap = el('div', 'table-wrap'), t = el('table'), th = el('thead'), htr = el('tr');
+    ['Bill', 'Date', 'Due', 'Overdue', 'Balance', 'Remark'].forEach(function (h, i) { htr.appendChild(el('th', i === 3 || i === 4 ? 'num' : '', h)); });
+    th.appendChild(htr); t.appendChild(th);
+    var tb = el('tbody');
+    bills.forEach(function (b) {
+      var tr = el('tr'); tr.style.cursor = 'default';
+      var c1 = el('td'); c1.appendChild(el('div', 'name', b.d));
+      c1.appendChild(el('div', 'sub', b.t + (b.r ? ' · ref ' + b.r : ''))); tr.appendChild(c1);
+      tr.appendChild(el('td', '', showDate(b.dt)));
+      tr.appendChild(el('td', '', showDate(b.du)));
+      var odc = el('td', 'num');
+      if (b.overdue) { var ob = el('span', 'badge ' + (b.red ? 'red' : 'amber'), b.od + ' d'); odc.appendChild(ob); } else odc.textContent = '–';
+      tr.appendChild(odc);
+      tr.appendChild(el('td', 'num' + (b.bal < 0 ? ' neg' : ''), money(b.bal)));
+      var rc = el('td'), last = S.latest.byKey[b.key];
+      if (last) { rc.appendChild(remarkBadge(last)); }
+      var add = el('button', 'btn mini', 'Remark'); add.type = 'button';
+      add.addEventListener('click', function () { var sel = $('fTarget'); if (sel) { sel.value = b.d; $('fText').focus(); sel.scrollIntoView({ block: 'center' }); } });
+      add.style.marginLeft = last ? '6px' : '0'; rc.appendChild(add);
+      tr.appendChild(rc); tb.appendChild(tr);
+    });
+    t.appendChild(tb); wrap.appendChild(t);
+    body.appendChild(el('h3', '', 'Bills (' + bills.length + ')')); body.appendChild(wrap);
+
+    // Remark form
+    body.appendChild(el('h3', '', 'Add remark'));
+    body.appendChild(buildForm(p));
+
+    // Timeline
+    var mine = S.remarks.filter(function (r) { return r.account.trim().toUpperCase() === p.k; }).reverse();
+    body.appendChild(el('h3', '', 'Remark history (' + mine.length + ')'));
+    var tl = el('div', 'timeline');
+    if (!mine.length) tl.appendChild(el('div', 'empty', 'No remarks yet.'));
+    mine.forEach(function (r) {
+      var d = el('div', 'tl'), meta = el('div', 'meta');
+      meta.appendChild(remarkBadge(r));
+      meta.appendChild(el('span', '', r.time + (r.by ? ' · ' + r.by : '')));
+      meta.appendChild(el('span', '', r.doc ? 'Bill ' + r.doc : 'Whole account'));
+      if (r.followup) meta.appendChild(el('span', 'badge ' + (followDue(r) ? 'red' : ''), 'Follow-up ' + showDate(r.followup)));
+      if (r.local) meta.appendChild(el('span', 'badge amber', 'This browser only'));
+      d.appendChild(meta); d.appendChild(el('p', '', r.remark)); tl.appendChild(d);
+    });
+    body.appendChild(tl);
+  }
+
+  function reminderText(p) {
+    var lines = ['Dear ' + p.name + ',', '', 'Your payment is overdue. Please clear the amount below.', ''];
+    p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.od - a.od; }).slice(0, 10).forEach(function (b, i) {
+      lines.push((i + 1) + '. Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.od + ' days | Rs. ' + inr.format(Math.round(b.bal)));
+    });
+    lines.push('', 'Total overdue: Rs. ' + inr.format(Math.round(p.overdue)), '', 'Please send the payment details in this chat. Thank you.');
+    return lines.join('\n');
+  }
+
+  function buildForm(p) {
+    var f = el('form', 'form');
+    f.innerHTML =
+      '<div class="row">' +
+      '<label>For<select id="fTarget"><option value="">Whole account</option></select></label>' +
+      '<label>Status<select id="fStatus"></select></label>' +
+      '<label>Follow-up date<input type="date" id="fDate"></label>' +
+      '<label>Your name<input type="text" id="fBy" maxlength="60" autocomplete="name"></label>' +
+      '</div>' +
+      '<label>Remark<textarea id="fText" maxlength="1000" required placeholder="Example: Called Rahul. He will pay Rs. 50,000 on Friday."></textarea></label>' +
+      '<div><button class="btn primary" type="submit" id="fSave">Save remark</button> <span class="muted small" id="fMsg" role="status"></span></div>';
+    var sel = f.querySelector('#fTarget');
+    p.bills.forEach(function (b) { var o = document.createElement('option'); o.value = b.d; o.textContent = 'Bill ' + b.d; sel.appendChild(o); });
+    var st = f.querySelector('#fStatus');
+    STATUSES.forEach(function (s) { var o = document.createElement('option'); o.textContent = s; st.appendChild(o); });
+    var by = f.querySelector('#fBy'); by.value = localStorage.getItem('partyos.by') || '';
+    f.addEventListener('submit', function (e) { e.preventDefault(); saveRemark(p, f); });
+    return f;
+  }
+
+  function saveRemark(p, f) {
+    var text = f.querySelector('#fText').value.trim();
+    var msg = f.querySelector('#fMsg'), btn = f.querySelector('#fSave');
+    if (!text) { msg.textContent = 'Write a remark first.'; return; }
+    var by = f.querySelector('#fBy').value.trim();
+    localStorage.setItem('partyos.by', by);
+    var payload = {
+      account: p.name, doc: f.querySelector('#fTarget').value, status: f.querySelector('#fStatus').value,
+      followup: f.querySelector('#fDate').value, remark: text, by: by
+    };
+    btn.disabled = true; msg.textContent = 'Saving…';
+
+    fetch('/api/remarks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (res.j && res.j.ok) {
+          var it = res.j.item;
+          S.remarks.push({ time: it.time || istStamp(), id: it.id, key: it.key, account: it.account, doc: it.doc,
+            status: it.status, remark: it.remark, followup: it.followup, by: it.by });
+          afterSave(p);
+        } else if (res.j && res.j.configured === false) {
+          // Not connected: keep the remark in this browser only.
+          var local = loadLocal();
+          var item = { time: istStamp(), id: 'local-' + Date.now(), key: keyOf(payload.account, payload.doc), account: payload.account,
+            doc: payload.doc, status: payload.status, remark: payload.remark, followup: payload.followup, by: payload.by, local: true };
+          local.push(item); localStorage.setItem('partyos.local', JSON.stringify(local));
+          S.remarks.push(item); S.remarks.sort(byTime);
+          afterSave(p);
+          banner('Remarks are saved only in this browser. Connect the Apps Script web app to save them in the Remarks sheet (README, step 2).', false);
+        } else {
+          throw new Error((res.j && res.j.error) || 'Save failed.');
+        }
+      })
+      .catch(function (err) { btn.disabled = false; msg.textContent = 'Not saved: ' + err.message; });
+  }
+
+  function afterSave(p) { compute(); renderKpis(); renderTable(); renderCharts(); var np = findParty(p.k); if (np) renderDrawer(np); }
+  function byTime(a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; }
+  function loadLocal() { try { return JSON.parse(localStorage.getItem('partyos.local') || '[]'); } catch (e) { return []; } }
+
+  /* ---------- export ---------- */
+  function exportCsv() {
+    var head = ['Party', 'Agent', 'City', 'State', 'Overdue', 'Net balance', 'Overdue bills', 'Oldest overdue days', 'Latest status', 'Latest remark', 'Follow-up'];
+    var lines = [head];
+    S.parties.forEach(function (p) {
+      lines.push([p.name, p.agent, p.city, p.state, Math.round(p.overdue), Math.round(p.bal), p.odCount, p.maxOd,
+        p.remark ? p.remark.status : '', p.remark ? p.remark.remark : '', p.remark ? p.remark.followup : '']);
+    });
+    var csv = lines.map(function (r) {
+      return r.map(function (v) {
+        var s = String(v == null ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s) && isNaN(Number(s))) s = "'" + s;       // stop formulas in Excel
+        return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join(',');
+    }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'party-outstanding-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  /* ---------- filters ---------- */
+  function fillSelect(id, values, current, all) {
+    var s = $(id); s.textContent = '';
+    var o = document.createElement('option'); o.value = ''; o.textContent = all; s.appendChild(o);
+    values.forEach(function (v) { var x = document.createElement('option'); x.value = v; x.textContent = v; s.appendChild(x); });
+    s.value = values.indexOf(current) !== -1 ? current : '';
+  }
+  function uniq(rows, f) {
+    var m = {}; rows.forEach(function (r) { var v = f(r); if (v) m[v] = 1; });
+    return Object.keys(m).sort(function (a, b) { return a.localeCompare(b); });
+  }
+  function fillFilters() {
+    var seg = segmentRows();
+    fillSelect('fAgent', uniq(seg, function (r) { return r.ag || '(No agent)'; }), S.agent, 'All agents');
+    fillSelect('fState', uniq(seg, function (r) { return r.st; }), S.state, 'All states');
+    fillSelect('fCity', uniq(seg.filter(function (r) { return !S.state || r.st === S.state; }), function (r) { return r.ci; }), S.city, 'All cities');
+    S.agent = $('fAgent').value; S.state = $('fState').value; S.city = $('fCity').value;
+  }
+
+  /* ---------- main ---------- */
+  function banner(text, isError) {
+    var b = $('banner');
+    b.hidden = !text; b.textContent = text || ''; b.className = 'banner' + (isError ? ' error' : '');
+  }
+
+  function update() { compute(); renderKpis(); renderCharts(); renderTable(); }
+
+  function load(force) {
+    $('updated').textContent = 'Loading data…';
+    var url = '/api/data' + (force ? '?t=' + Date.now() : '');
+    return Promise.all([
+      fetch(url).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Cannot load data.'); return j; }); }),
+      fetch('/api/remarks' + (force ? '?t=' + Date.now() : '')).then(function (r) { return r.json(); }).catch(function () { return { items: [], configured: false, failed: true }; })
+    ]).then(function (res) {
+      S.rows = res[0].rows; S.fetchedAt = res[0].fetchedAt;
+      prepare(S.rows);
+      var server = (res[1].items || []);
+      S.configured = res[1].configured !== false;
+      var ids = {}; server.forEach(function (r) { ids[r.id] = 1; });
+      S.remarks = server.concat(loadLocal().filter(function (r) { return !ids[r.id]; })).sort(byTime);
+      if (res[1].failed || res[1].error) banner('Remarks could not be read: ' + (res[1].error || 'check the sheet sharing.'), true);
+      else if (!S.configured) banner('Remark saving is not connected to the sheet yet. Remarks stay in this browser only. See README step 2.', false);
+      else banner('');
+      $('updated').textContent = S.rows.length + ' bills · updated ' + new Date(S.fetchedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ' · as on ' + showDate(new Date(S.today * DAY).toISOString().slice(0, 10));
+      fillFilters(); update();
+      if (S.open) { var p = findParty(S.open); if (p) renderDrawer(p); }
+    }).catch(function (e) {
+      $('updated').textContent = 'Could not load data.';
+      banner(e.message || String(e), true);
+    });
+  }
+
+  function bind() {
+    $('segment').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-seg]'); if (!b) return;
+      S.seg = b.dataset.seg; S.page = 0;
+      Array.prototype.forEach.call($('segment').children, function (x) { x.setAttribute('aria-checked', x === b ? 'true' : 'false'); });
+      fillFilters(); update();
+    });
+    var t; $('q').addEventListener('input', function () { clearTimeout(t); t = setTimeout(function () { S.q = $('q').value; S.page = 0; compute(); renderTable(); }, 150); });
+    $('fAgent').addEventListener('change', function () { S.agent = this.value; S.page = 0; update(); });
+    $('fState').addEventListener('change', function () { S.state = this.value; S.city = ''; S.page = 0; fillFilters(); update(); });
+    $('fCity').addEventListener('change', function () { S.city = this.value; S.page = 0; update(); });
+    $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
+    $('fFollow').addEventListener('change', function () { S.followOnly = this.checked; S.page = 0; compute(); renderTable(); });
+    $('clear').addEventListener('click', function () {
+      S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.overdueOnly = true; S.followOnly = false; S.page = 0;
+      $('q').value = ''; $('fOverdue').checked = true; $('fFollow').checked = false; fillFilters(); update();
+    });
+    $('export').addEventListener('click', exportCsv);
+    $('refresh').addEventListener('click', function () { load(true); });
+    $('prev').addEventListener('click', function () { S.page--; renderTable(); $('parties').scrollIntoView(); });
+    $('next').addEventListener('click', function () { S.page++; renderTable(); $('parties').scrollIntoView(); });
+    $('dClose').addEventListener('click', closeParty);
+    $('scrim').addEventListener('click', closeParty);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !$('drawer').hidden) closeParty();
+      if (e.key === 'Tab' && !$('drawer').hidden) {                      // keep focus inside the drawer
+        var f = $('drawer').querySelectorAll('button, a[href], input, select, textarea');
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    $('theme').addEventListener('click', function () {
+      var cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      var next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next; localStorage.setItem('partyos.theme', next);
+    });
+  }
+
+  var saved = localStorage.getItem('partyos.theme');
+  if (saved) document.documentElement.dataset.theme = saved;
+  else if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
+
+  bind();
+  load(false);
+})();

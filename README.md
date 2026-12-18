@@ -1,0 +1,58 @@
+# PARTYOS_DETAIL – Party Outstanding Dashboard
+
+A dashboard for the Google Sheet **Vercel PARTYOS_DETAIL**.
+
+- Tab **Data**: the bills. The dashboard reads it live (cache: 60 seconds).
+- Tab **Remarks**: the remarks. The dashboard reads and writes it.
+
+## What the dashboard shows
+
+- Overdue, net outstanding, not yet due, over 60 days, critical (red rule), credits.
+- Charts: overdue by age, top 10 parties, overdue by agent. Select a bar to filter.
+- Party list: search, filter by agent, state and city, Local or Outstation, follow-up due.
+- Party panel: bills, contact buttons (call, WhatsApp, e-mail), remark history, add remark.
+- Export of the filtered list to CSV. Dark and light theme.
+
+Rules (same as the Apps Script report):
+
+- Overdue = balance above 0 and due date before today (India time).
+- Local = agent `UPENDRA SINGH`. All other agents = Outstation. Change `LOCAL_AGENT` in `public/app.js`.
+- Red = Doc/Ref has `TD` or `DIS` and Days ≥ 30, or Days ≥ 60.
+
+## Set-up
+
+### 1. Share the sheet
+Share the sheet as **Anyone with the link – Viewer**. The server reads the tabs through the public link.
+
+### 2. Save remarks in the Remarks tab (once)
+Vercel cannot write to a sheet by itself. Use a small Apps Script web app:
+
+1. In the sheet: **Extensions > Apps Script**. Add a file and paste `apps-script/Remarks.gs`.
+2. **Project Settings > Script properties**: add `REMARKS_SECRET` with a long random text.
+3. **Deploy > New deployment > Web app**. Execute as **Me**. Who has access: **Anyone**. Copy the web app URL.
+4. In Vercel (project > Settings > Environment Variables) add:
+   - `REMARKS_WEBHOOK_URL` = the web app URL
+   - `REMARKS_SECRET` = the same secret
+5. Redeploy.
+
+Until this is done, a remark is saved in the browser only (a yellow banner shows this).
+
+### Environment variables
+
+| Name | Needed | Use |
+|---|---|---|
+| `REMARKS_WEBHOOK_URL` | for saving remarks | Apps Script web app URL |
+| `REMARKS_SECRET` | for saving remarks | Same value as the script property |
+| `SHEET_ID` | no | Another sheet. Default: the PARTYOS_DETAIL sheet |
+
+## Remarks tab columns
+
+`Time | ID | Key | Account | Doc No | Status | Remark | Follow-up | By`
+
+Each remark is a new row. The newest row for a party is the "latest remark". A remark with an empty Doc No is for the whole account.
+
+## Local test
+
+```bash
+vercel dev
+```

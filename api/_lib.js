@@ -1,0 +1,65 @@
+'use strict';
+
+const SHEET_ID =
+  process.env.SHEET_ID || '1QTHhzktQStScpIAFVREGRqywSPsPhea8nKxcZQxodrM';
+
+/** Parses CSV text into an array of rows. Handles quotes, commas and line breaks in cells. */
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+
+    if (quoted) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i++; } else { quoted = false; }
+      } else {
+        cell += c;
+      }
+    } else if (c === '"') {
+      quoted = true;
+    } else if (c === ',') {
+      row.push(cell); cell = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      rows.push(row); row = [];
+    } else {
+      cell += c;
+    }
+  }
+
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+/** Reads one tab of the public sheet as rows of text. */
+async function fetchTab(tab) {
+  const url =
+    'https://docs.google.com/spreadsheets/d/' + SHEET_ID +
+    '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(tab);
+
+  const response = await fetch(url, { redirect: 'follow' });
+  const text = await response.text();
+
+  if (!response.ok || /^\s*<(!doctype|html)/i.test(text)) {
+    throw new Error(
+      'Cannot read tab "' + tab + '". Make sure the sheet is shared as ' +
+      '"Anyone with the link can view".'
+    );
+  }
+
+  return parseCsv(text);
+}
+
+function send(res, status, body, cache) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', cache || 'no-store');
+  res.end(JSON.stringify(body));
+}
+
+module.exports = { SHEET_ID, parseCsv, fetchTab, send };
