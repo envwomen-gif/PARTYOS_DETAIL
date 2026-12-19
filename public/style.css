@@ -133,7 +133,6 @@ td .remark-cell { max-width: 280px; font-size: 12px; overflow: hidden; display: 
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 .form select, .form input, .form textarea { width: 100%; min-width: 0; }
-.drawer .table-wrap { max-height: none; }
 
 .tl .acts { display: flex; gap: 6px; margin-top: 8px; }
 .btn.danger { color: var(--red); }
@@ -162,3 +161,7 @@ td input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .35; }
 .drawer .wa-row { margin-top: -4px; }
 .drawer-body { display: flex; flex-direction: column; gap: 16px; }
 .drawer-body > * { flex-shrink: 0; }
+
+/* Bills list in the party panel: about 6 rows, then scroll */
+.drawer .table-wrap { max-height: 424px; }
+.drawer td .name { white-space: nowrap; }

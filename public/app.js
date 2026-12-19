@@ -411,7 +411,7 @@
   function renderDrawer(p) {
     $('dTitle').textContent = p.name;
     $('dSub').textContent = [p.area, p.city, p.state].filter(Boolean).join(', ') + (p.agent ? ' · Agent: ' + p.agent : '');
-    var body = $('dBody'); body.textContent = '';
+    var body = $('dBody'), keepScroll = body.scrollTop; body.textContent = '';
 
     // Contacts
     var contact = el('div', 'contact');
@@ -457,10 +457,6 @@
     t.appendChild(tb); wrap.appendChild(t);
     body.appendChild(el('h3', '', 'Bills (' + bills.length + ')')); body.appendChild(wrap);
 
-    // Remark form
-    body.appendChild(el('h3', '', 'Add remark'));
-    body.appendChild(buildForm(p));
-
     // Timeline
     var mine = S.remarks.filter(function (r) { return r.account.trim().toUpperCase() === p.k; }).reverse();
     body.appendChild(el('h3', '', 'Remark history (' + mine.length + ')'));
@@ -486,6 +482,14 @@
       tl.appendChild(d);
     });
     body.appendChild(tl);
+
+    // Remark form (last, so it is next to the history)
+    body.appendChild(el('h3', '', 'Add remark'));
+    body.appendChild(buildForm(p));
+
+    // Keep the scroll position when the panel is drawn again (after a save, edit or delete).
+    if (keepScroll != null && body.dataset.party === p.k) body.scrollTop = keepScroll;
+    body.dataset.party = p.k;
   }
 
 
