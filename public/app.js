@@ -431,6 +431,10 @@
       .forEach(function (s) { var d = el('div'); d.appendChild(el('span', 'muted small', s[0])); d.appendChild(el('b', '', s[1])); stats.appendChild(d); });
     body.appendChild(stats);
 
+    // Remark form (first, so it is easy to find)
+    body.appendChild(el('h3', '', 'Add remark'));
+    body.appendChild(buildForm(p));
+
     // Bills
     var bills = p.bills.slice().sort(function (a, b) { return (b.od == null ? -1e9 : b.od) - (a.od == null ? -1e9 : a.od); });
     var wrap = el('div', 'table-wrap'), t = el('table'), th = el('thead'), htr = el('tr');
@@ -482,10 +486,6 @@
       tl.appendChild(d);
     });
     body.appendChild(tl);
-
-    // Remark form (last, so it is next to the history)
-    body.appendChild(el('h3', '', 'Add remark'));
-    body.appendChild(buildForm(p));
 
     // Keep the scroll position when the panel is drawn again (after a save, edit or delete).
     if (keepScroll != null && body.dataset.party === p.k) body.scrollTop = keepScroll;
