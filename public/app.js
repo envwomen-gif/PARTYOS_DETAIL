@@ -693,6 +693,8 @@
     var st = f.querySelector('#fStatus');
     STATUSES.forEach(function (s) { var o = document.createElement('option'); o.textContent = s; st.appendChild(o); });
     var by = f.querySelector('#fBy'); by.value = localStorage.getItem('partyos.by') || '';
+    // The follow-up date starts as today (India time). The user can change it or clear it.
+    f.querySelector('#fDate').value = new Date(todayNum() * DAY).toISOString().slice(0, 10);
     f.addEventListener('submit', function (e) { e.preventDefault(); saveRemark(p, f); });
     return f;
   }
