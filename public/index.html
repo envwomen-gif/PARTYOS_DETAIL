@@ -22,6 +22,10 @@
         <button type="button" role="radio" aria-checked="false" data-seg="local">Local</button>
         <button type="button" role="radio" aria-checked="false" data-seg="out">Outstation</button>
       </div>
+      <div class="seg" id="mode" role="radiogroup" aria-label="View">
+        <button type="button" role="radio" aria-checked="true" data-mode="work" title="Parties with a remark today move to the bottom. Tomorrow the list is sorted again.">Action queue</button>
+        <button type="button" role="radio" aria-checked="false" data-mode="normal" title="The full list in the normal order.">Standard view</button>
+      </div>
       <button type="button" class="btn" id="refresh" title="Load the latest data from the sheet">Refresh</button>
       <button type="button" class="btn" id="theme" aria-label="Change theme">Theme</button>
     </div>

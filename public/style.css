@@ -165,3 +165,8 @@ td input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .35; }
 /* Bills list in the party panel: about 6 rows, then scroll */
 .drawer .table-wrap { max-height: 424px; }
 .drawer td .name { white-space: nowrap; }
+
+/* Action queue */
+tr.done-today { opacity: .62; }
+tr.done-today:hover { opacity: 1; }
+td .badge.green { margin-top: 2px; }

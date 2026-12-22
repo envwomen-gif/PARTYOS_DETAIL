@@ -21,7 +21,7 @@
   /* ---------- state ---------- */
   var S = {
     rows: [], remarks: [], configured: true, fetchedAt: 0,
-    seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
+    mode: 'work', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
     overdueOnly: true, followOnly: false,
     sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
     wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
@@ -109,13 +109,15 @@
   }
 
   function latestRemarks() {
-    var byParty = {}, byKey = {};
+    var byParty = {}, byKey = {}, done = {}, today = todayIso();
     S.remarks.forEach(function (r) {            // sorted oldest first, so the last one wins
       byKey[r.key] = r;
       var pk = r.account.trim().toUpperCase();
       byParty[pk] = r;
+      // "Done today": a remark was added or edited today.
+      if (r.time.slice(0, 10) === today || (r.edited && r.edited.slice(0, 10) === today)) done[pk] = true;
     });
-    return { byParty: byParty, byKey: byKey };
+    return { byParty: byParty, byKey: byKey, done: done };
   }
 
   function segmentRows() {
@@ -174,6 +176,12 @@
     });
     parties.forEach(function (p) { p.remark = latest.byParty[p.k] || null; });
     sortParties(parties);
+    // Action queue: parties with a remark today go to the bottom. The sort order stays the same inside each group.
+    if (S.mode === 'work') {
+      var open = [], finished = [];
+      parties.forEach(function (p) { (latest.done[p.k] ? finished : open).push(p); });
+      parties = open.concat(finished);
+    }
     S.parties = parties;
   }
 
@@ -336,7 +344,8 @@
     }
 
     slice.forEach(function (p) {
-      var tr = el('tr', p.red ? 'critical' : '');
+      var doneToday = S.mode === 'work' && S.latest.done[p.k];
+      var tr = el('tr', (p.red ? 'critical' : '') + (doneToday ? ' done-today' : ''));
       tr.tabIndex = 0;
       tr.title = 'Open ' + p.name;
       var tdSel = el('td'), box = document.createElement('input');
@@ -347,7 +356,9 @@
       box.addEventListener('change', function () { if (box.checked) S.sel[p.k] = true; else delete S.sel[p.k]; updateSelBar(); renderHeadOnly(); });
       tdSel.appendChild(box); tr.appendChild(tdSel);
       var td = el('td'); td.appendChild(el('div', 'name', p.name));
-      td.appendChild(el('div', 'sub', [p.area, p.state].filter(Boolean).join(', '))); tr.appendChild(td);
+      td.appendChild(el('div', 'sub', [p.area, p.state].filter(Boolean).join(', ')));
+      if (doneToday) td.appendChild(el('span', 'badge green', '✓ Remark added today'));
+      tr.appendChild(td);
       tr.appendChild(el('td', 'num', p.overdue > 0 ? money(p.overdue) : '–'));
       tr.appendChild(el('td', 'num hide-sm' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
       tr.appendChild(el('td', 'num hide-sm', String(p.odCount)));
@@ -380,6 +391,10 @@
     var notes = [];
     if (S.bucket) notes.push('Age: ' + BUCKETS.filter(function (b) { return b.id === S.bucket; })[0].label);
     if (S.agent) notes.push('Agent: ' + S.agent);
+    if (S.mode === 'work') {
+      var doneCount = S.parties.filter(function (p) { return S.latest.done[p.k]; }).length;
+      notes.unshift('Action queue: ' + (S.parties.length - doneCount) + ' to do, ' + doneCount + ' done today (done parties move to the bottom)');
+    }
     $('filterNote').textContent = notes.join(' · ');
     updateSelBar();
   }
@@ -826,6 +841,16 @@
       S.seg = b.dataset.seg; S.page = 0;
       Array.prototype.forEach.call($('segment').children, function (x) { x.setAttribute('aria-checked', x === b ? 'true' : 'false'); });
       fillFilters(); update();
+    });
+    $('mode').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-mode]'); if (!b) return;
+      S.mode = b.dataset.mode; S.page = 0;
+      Array.prototype.forEach.call($('mode').children, function (x) { x.setAttribute('aria-checked', x === b ? 'true' : 'false'); });
+      compute(); renderTable();
+    });
+    // A page left open over midnight: when the date changes, load the new day.
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && S.rows.length && todayNum() !== S.today) { prepare(S.rows); update(); }
     });
     var t; $('q').addEventListener('input', function () { clearTimeout(t); t = setTimeout(function () { S.q = $('q').value; S.page = 0; compute(); renderTable(); }, 150); });
     $('fAgent').addEventListener('change', function () { S.agent = this.value; S.page = 0; update(); });
