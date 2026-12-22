@@ -10,7 +10,7 @@
   var STATUSES = ['Note', 'Called', 'Promise to pay', 'No response', 'Dispute', 'Escalated', 'Payment received'];
   var BUCKETS = [
     { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
-    { id: 'b30', label: '1 – 30 days', min: 1, max: 30, tone: '#8a74c9' },
+    { id: 'b30', label: 'Up to 30 days', min: -Infinity, max: 30, tone: '#8a74c9' },
     { id: 'b60', label: '31 – 60 days', min: 31, max: 60, tone: '#c9822b' },
     { id: 'b90', label: '61 – 90 days', min: 61, max: 90, tone: '#d4572f' },
     { id: 'b90p', label: 'Over 90 days', min: 91, max: Infinity, tone: 'var(--red)' }
@@ -100,11 +100,11 @@
       r.local = isLocal(r.ag);
       r.key = keyOf(r.a, r.d);
       r.red = r.overdue && ((RED_TOKEN.test(r.r) || RED_TOKEN.test(r.d)) ? r.n >= RED_DAYS_TOKEN : r.n >= RED_DAYS_OTHER);
-      r.bucket = r.overdue ? bucketOf(r.od) : (r.bal > 0 ? 'notdue' : '');
+      r.bucket = r.overdue ? bucketOf(r.n) : (r.bal > 0 ? 'notdue' : '');
     });
   }
   function bucketOf(days) {
-    for (var i = 0; i < BUCKETS.length; i++) if (days >= BUCKETS[i].min && days <= BUCKETS[i].max) return BUCKETS[i].id;
+    for (var i = 1; i < BUCKETS.length; i++) if (days >= BUCKETS[i].min && days <= BUCKETS[i].max) return BUCKETS[i].id;
     return 'notdue';
   }
 
@@ -136,7 +136,7 @@
       }
       p.bills.push(r);
       p.bal += r.bal;
-      if (r.overdue) { p.overdue += r.bal; p.odCount++; p.maxOd = Math.max(p.maxOd, r.od); if (r.red) p.red = true; }
+      if (r.overdue) { p.overdue += r.bal; p.odCount++; p.maxOd = Math.max(p.maxOd, r.n); if (r.red) p.red = true; }
       if (r.credit) p.credit += r.bal;
       p.count++;
       ['ag:agent', 'ci:city', 'st:state', 'ar:area', 'mo:mo', 'ph:ph', 'cp:cp', 'em:em', 'ad:ad'].forEach(function (pair) {
@@ -202,7 +202,7 @@
     var od = 0, odBills = 0, notDue = 0, credit = 0, red = 0, parties = {}, oldest = 0, over60 = 0, net = 0;
     rows.forEach(function (r) {
       net += r.bal;
-      if (r.overdue) { od += r.bal; odBills++; parties[r.a.toUpperCase()] = 1; oldest = Math.max(oldest, r.od); if (r.od > 60) over60 += r.bal; if (r.red) red += r.bal; }
+      if (r.overdue) { od += r.bal; odBills++; parties[r.a.toUpperCase()] = 1; oldest = Math.max(oldest, r.n); if (r.n > 60) over60 += r.bal; if (r.red) red += r.bal; }
       else if (r.bal > 0) notDue += r.bal;
       if (r.credit) credit += r.bal;
     });
@@ -213,10 +213,10 @@
       { c: 'red', l: 'Overdue', v: compact(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
       { c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
       { c: '', l: 'Not yet due', v: compact(notDue), s: 'Bills with a future due date' },
-      { c: 'red', l: 'Over 60 days', v: compact(over60), s: 'Overdue more than 60 days' },
+      { c: 'red', l: 'Over 60 days', v: compact(over60), s: 'Overdue bills with Days above 60' },
       { c: 'red', l: 'Critical (red rule)', v: compact(red), s: 'Same rule as the Overdue Report' },
       { c: 'green', l: 'Credits on account', v: compact(credit), s: 'Credit notes and unadjusted receipts' },
-      { c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest overdue: ' + oldest + ' days' : 'No overdue bills' }
+      { c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest bill: ' + oldest + ' days' : 'No overdue bills' }
     ];
     var box = $('kpis');
     box.textContent = '';
@@ -282,7 +282,7 @@
   /* ---------- render: table ---------- */
   var COLS = [
     { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
-    { k: 'bills', l: 'Bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Oldest', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
+    { k: 'bills', l: 'Bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
     { k: 'city', l: 'City', sm: 1 }, { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Latest remark' }
   ];
 
@@ -427,7 +427,7 @@
 
     // Stats
     var stats = el('div', 'stats');
-    [['Overdue', money(p.overdue)], ['Net balance', money(p.bal)], ['Overdue bills', String(p.odCount)], ['Oldest', p.maxOd ? p.maxOd + ' days' : '–']]
+    [['Overdue', money(p.overdue)], ['Net balance', money(p.bal)], ['Overdue bills', String(p.odCount)], ['Oldest (Days)', p.maxOd ? p.maxOd + ' days' : '–']]
       .forEach(function (s) { var d = el('div'); d.appendChild(el('span', 'muted small', s[0])); d.appendChild(el('b', '', s[1])); stats.appendChild(d); });
     body.appendChild(stats);
 
@@ -436,9 +436,9 @@
     body.appendChild(buildForm(p));
 
     // Bills
-    var bills = p.bills.slice().sort(function (a, b) { return (b.od == null ? -1e9 : b.od) - (a.od == null ? -1e9 : a.od); });
+    var bills = p.bills.slice().sort(function (a, b) { return (b.n || 0) - (a.n || 0); });
     var wrap = el('div', 'table-wrap'), t = el('table'), th = el('thead'), htr = el('tr');
-    ['Bill', 'Date', 'Due', 'Overdue', 'Balance', 'Remark'].forEach(function (h, i) { htr.appendChild(el('th', i === 3 || i === 4 ? 'num' : '', h)); });
+    ['Bill', 'Date', 'Due', 'Days', 'Balance', 'Remark'].forEach(function (h, i) { htr.appendChild(el('th', i === 3 || i === 4 ? 'num' : '', h)); });
     th.appendChild(htr); t.appendChild(th);
     var tb = el('tbody');
     bills.forEach(function (b) {
@@ -448,7 +448,7 @@
       tr.appendChild(el('td', '', showDate(b.dt)));
       tr.appendChild(el('td', '', showDate(b.du)));
       var odc = el('td', 'num');
-      if (b.overdue) { var ob = el('span', 'badge ' + (b.red ? 'red' : 'amber'), b.od + ' d'); odc.appendChild(ob); } else odc.textContent = '–';
+      if (b.overdue) { var ob = el('span', 'badge ' + (b.red ? 'red' : 'amber'), b.n + ' d'); odc.appendChild(ob); } else odc.textContent = '–';
       tr.appendChild(odc);
       tr.appendChild(el('td', 'num' + (b.bal < 0 ? ' neg' : ''), money(b.bal)));
       var rc = el('td'), last = S.latest.byKey[b.key];
@@ -554,13 +554,13 @@
 
   /** Same message as the Apps Script report: oldest bill first, at most 10 bills. */
   function reminderText(p) {
-    var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.od - a.od; });
+    var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.n - a.n; });
     var shown = bills.slice(0, 10), hidden = bills.slice(10);
     var lines = ['Dear ' + p.name + ',', '', '⚠️ *OVERDUE PAYMENT WARNING*',
       'Your payment is overdue. Please clear the amount below *immediately*. If payment is not received, we may hold further supply.',
       '', '*Overdue bills (' + bills.length + '):*'];
     shown.forEach(function (b, i) {
-      lines.push((i + 1) + '. Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.od + ' days | Rs. ' + inr2.format(b.bal));
+      lines.push((i + 1) + '. Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.n + ' days | Rs. ' + inr2.format(b.bal));
     });
     if (hidden.length) {
       lines.push('...and ' + hidden.length + ' more bill(s): Rs. ' + inr2.format(hidden.reduce(function (t, b) { return t + b.bal; }, 0)));
@@ -745,7 +745,7 @@
 
   /* ---------- export ---------- */
   function exportCsv() {
-    var head = ['Party', 'Agent', 'City', 'State', 'Overdue', 'Net balance', 'Overdue bills', 'Oldest overdue days', 'Latest status', 'Latest remark', 'Follow-up'];
+    var head = ['Party', 'Agent', 'City', 'State', 'Overdue', 'Net balance', 'Overdue bills', 'Oldest days (sheet Days column)', 'Latest status', 'Latest remark', 'Follow-up'];
     var lines = [head];
     S.parties.forEach(function (p) {
       lines.push([p.name, p.agent, p.city, p.state, Math.round(p.overdue), Math.round(p.bal), p.odCount, p.maxOd,
