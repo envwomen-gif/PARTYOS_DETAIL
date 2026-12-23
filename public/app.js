@@ -223,6 +223,7 @@
     Object.keys(S.latest.byParty).forEach(function (k) { if (followDue(S.latest.byParty[k]) && rows.some(function (r) { return r.a.toUpperCase() === k && r.overdue; })) follow++; });
 
     var cards = [
+      { c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Overdue + not yet due, before credits' },
       { c: 'red', l: 'Overdue', v: compact(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
       { c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
       { c: '', l: 'Not yet due', v: compact(notDue), s: 'Bills with a future due date' },
@@ -477,7 +478,15 @@
       add.style.marginLeft = last ? '6px' : '0'; rc.appendChild(add);
       tr.appendChild(rc); tb.appendChild(tr);
     });
-    t.appendChild(tb); wrap.appendChild(t);
+    t.appendChild(tb);
+    // Total row, like the "Total for ..." row of the sheet. It stays visible while the list scrolls.
+    var tf = el('tfoot'), ftr = el('tr'), fl = el('td', '', 'Total for ' + p.name + ' (' + plural(bills.length, 'bill') + ')');
+    fl.colSpan = 4;
+    ftr.appendChild(fl);
+    ftr.appendChild(el('td', 'num' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
+    ftr.appendChild(el('td', '', ''));
+    tf.appendChild(ftr); t.appendChild(tf);
+    wrap.appendChild(t);
     body.appendChild(el('h3', '', 'Bills (' + bills.length + ')')); body.appendChild(wrap);
 
     // Timeline
