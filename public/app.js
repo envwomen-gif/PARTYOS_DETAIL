@@ -8,6 +8,7 @@
   var SIGNATURE = 'Accounts Department';
   var APP = 'mis-overdue-wa';
   var STATUSES = ['Note', 'Called', 'Promise to pay', 'No response', 'Dispute', 'Escalated', 'Payment received'];
+  var DISCOUNT_REF = /^\s*(TD|DTP|DIS)/i;
   var BUCKETS = [
     { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
     { id: 'b30', label: 'Up to 30 days', min: -Infinity, max: 30, tone: '#8a74c9' },
@@ -24,7 +25,8 @@
   var S = {
     rows: [], remarks: [], configured: true, fetchedAt: 0,
     mode: 'work', card: '', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
-    overdueOnly: true, followOnly: false,
+    overdueOnly: true, followOnly: false, waOnly: false,
+    f: { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '' },
     sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
     wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
   };
@@ -163,6 +165,17 @@
       return (!S.agent || (r.ag || '(No agent)') === S.agent) &&
         (!S.state || r.st === S.state) && (!S.city || r.ci === S.city);
     });
+    var f = S.f;
+    var dMin = f.dMin === '' ? null : Number(f.dMin), dMax = f.dMax === '' ? null : Number(f.dMax);
+    rows = rows.filter(function (r) {
+      if (f.doc && r.t !== f.doc) return false;
+      if (f.ref) { var isD = DISCOUNT_REF.test(r.r || ''); if (f.ref === 'OTHER' ? isD : !new RegExp('^\\s*' + f.ref, 'i').test(r.r || '')) return false; }
+      if (dMin != null && !(r.n >= dMin)) return false;
+      if (dMax != null && !(r.n <= dMax)) return false;
+      if (f.dueFrom && !(r.du && r.du >= f.dueFrom)) return false;
+      if (f.dueTo && !(r.du && r.du <= f.dueTo)) return false;
+      return true;
+    });
     var byAge = function (r) { return !S.bucket || r.bucket === S.bucket; };
     var byCard = CARD_TESTS[S.card] || function () { return true; };
     S.baseRows = rows.filter(byCard);                              // age chart: card filter only
@@ -176,6 +189,12 @@
     var parties = buildParties(rows).filter(function (p) {
       if (S.overdueOnly && p.overdue <= 0) return false;
       if (S.followOnly && !followDue(latest.byParty[p.k])) return false;
+      if (S.waOnly && !partyNumbers(p).length) return false;
+      if (S.f.minOd !== '' && p.overdue < Number(S.f.minOd)) return false;
+      var lr = latest.byParty[p.k];
+      if (S.f.rstat === '__none' ? lr : (S.f.rstat && !(lr && lr.status === S.f.rstat))) return false;
+      if (S.f.ract === 'today' && !latest.done[p.k]) return false;
+      if (S.f.ract === 'notoday' && latest.done[p.k]) return false;
       if (q) {
         var hay = (p.name + ' ' + p.city + ' ' + p.state + ' ' + p.area + ' ' + p.agent).toLowerCase();
         if (hay.indexOf(q) === -1 && !p.bills.some(function (b) { return (b.d + ' ' + b.r).toLowerCase().indexOf(q) !== -1; })) return false;
@@ -285,7 +304,10 @@
       }
     });
 
-    barRows($('chartAge'), BUCKETS.map(function (b) {
+    // A group that has no open bills in the whole sheet (for example "Up to 30 days") is not shown.
+    var used = {};
+    S.rows.forEach(function (r) { if (r.bal > 0) used[r.bucket] = 1; });
+    barRows($('chartAge'), BUCKETS.filter(function (b) { return used[b.id] || S.bucket === b.id; }).map(function (b) {
       return { label: b.label, value: ageSum[b.id], tone: b.tone, id: b.id, on: S.bucket === b.id };
     }), { onClick: function (i) { setBucket(S.bucket === i.id ? '' : i.id); } });
 
@@ -816,6 +838,30 @@
     fillSelect('fState', uniq(seg, function (r) { return r.st; }), S.state, 'All states');
     fillSelect('fCity', uniq(seg.filter(function (r) { return !S.state || r.st === S.state; }), function (r) { return r.ci; }), S.city, 'All cities');
     S.agent = $('fAgent').value; S.state = $('fState').value; S.city = $('fCity').value;
+    fillSelect('fDoc', uniq(seg, function (r) { return r.t; }), S.f.doc, 'All types'); S.f.doc = $('fDoc').value;
+    var usedB = {}; S.rows.forEach(function (r) { if (r.bal > 0) usedB[r.bucket] = 1; });
+    var ag = $('fAge'); ag.textContent = '';
+    ag.appendChild(new Option('All ages', ''));
+    BUCKETS.forEach(function (b) { if (usedB[b.id]) ag.appendChild(new Option(b.label, b.id)); });
+    ag.value = S.bucket;
+    var rs = $('fRstat'); rs.textContent = '';
+    rs.appendChild(new Option('Any', '')); rs.appendChild(new Option('No remark yet', '__none'));
+    STATUSES.forEach(function (x) { rs.appendChild(new Option(x, x)); });
+    rs.value = S.f.rstat;
+  }
+
+  /** Put every control back to the state that S holds. */
+  function syncControls() {
+    $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fFollow').checked = S.followOnly; $('fWa').checked = S.waOnly;
+    $('fAge').value = S.bucket;
+    $('fDaysMin').value = S.f.dMin; $('fDaysMax').value = S.f.dMax; $('fDueFrom').value = S.f.dueFrom; $('fDueTo').value = S.f.dueTo;
+    $('fMinOd').value = S.f.minOd; $('fRact').value = S.f.ract; $('fRef').value = S.f.ref;
+  }
+  function resetFilters() {
+    S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null;
+    S.overdueOnly = true; S.followOnly = false; S.waOnly = false; S.page = 0;
+    S.f = { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '' };
+    fillFilters(); syncControls(); update();
   }
 
   /* ---------- main ---------- */
@@ -862,16 +908,22 @@
     if (S.agent) parts.push('Agent: ' + S.agent);
     if (S.state) parts.push('State: ' + S.state);
     if (S.city) parts.push('City: ' + S.city);
+    var f = S.f;
+    if (f.doc) parts.push('Type: ' + f.doc);
+    if (f.ref) parts.push('Ref: ' + (f.ref === 'OTHER' ? 'other' : f.ref));
+    if (f.dMin !== '' || f.dMax !== '') parts.push('Days: ' + (f.dMin !== '' ? f.dMin : '0') + '–' + (f.dMax !== '' ? f.dMax : 'any'));
+    if (f.dueFrom || f.dueTo) parts.push('Due: ' + (f.dueFrom || '…') + ' to ' + (f.dueTo || '…'));
+    if (f.minOd !== '') parts.push('Overdue ≥ ₹' + f.minOd);
+    if (f.rstat) parts.push('Remark: ' + (f.rstat === '__none' ? 'none yet' : f.rstat));
+    if (f.ract) parts.push(f.ract === 'today' ? 'Remark today' : 'No remark today');
+    if (S.waOnly) parts.push('Has WhatsApp number');
+    $('fAge').value = S.bucket;
     box.hidden = parts.length === 0;
     box.textContent = '';
     if (!parts.length) return;
     box.appendChild(el('span', '', 'Showing only → ' + parts.join(' · ')));
     var b = el('button', 'btn mini', 'Show all'); b.type = 'button';
-    b.addEventListener('click', function () {
-      S.bucket = ''; S.card = ''; S.agent = ''; S.state = ''; S.city = ''; S.page = 0;
-      syncOverdueOnly();
-      fillFilters(); update();
-    });
+    b.addEventListener('click', resetFilters);
     box.appendChild(b);
   }
 
@@ -928,9 +980,16 @@
     $('fCity').addEventListener('change', function () { S.city = this.value; S.page = 0; update(); });
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('fFollow').addEventListener('change', function () { S.followOnly = this.checked; S.page = 0; compute(); renderTable(); });
-    $('clear').addEventListener('click', function () {
-      S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null; S.overdueOnly = true; S.followOnly = false; S.page = 0;
-      $('q').value = ''; $('fOverdue').checked = true; $('fFollow').checked = false; fillFilters(); update();
+    $('clear').addEventListener('click', resetFilters);
+    $('fWa').addEventListener('change', function () { S.waOnly = this.checked; S.page = 0; update(); });
+    $('fAge').addEventListener('change', function () { setBucket(this.value); });
+    var bindF = function (id, key, ev) {
+      $(id).addEventListener(ev || 'change', function () { S.f[key] = this.value; S.page = 0; update(); });
+    };
+    bindF('fDoc', 'doc'); bindF('fRef', 'ref'); bindF('fDaysMin', 'dMin', 'input'); bindF('fDaysMax', 'dMax', 'input');
+    bindF('fDueFrom', 'dueFrom'); bindF('fDueTo', 'dueTo'); bindF('fMinOd', 'minOd', 'input'); bindF('fRstat', 'rstat'); bindF('fRact', 'ract');
+    $('filtersToggle').addEventListener('click', function () {
+      var open = $('side').classList.toggle('open'); this.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
     $('export').addEventListener('click', exportCsv);
     $('selSend').addEventListener('click', function () { sendQueue(itemsFor(selectedParties())); });

@@ -17,21 +17,98 @@
       <p class="muted" id="updated" role="status" aria-live="polite">Loading data&hellip;</p>
     </div>
     <div class="top-actions">
-      <div class="seg" id="segment" role="radiogroup" aria-label="Agent group">
-        <button type="button" role="radio" aria-checked="true" data-seg="all">All</button>
-        <button type="button" role="radio" aria-checked="false" data-seg="local">Local</button>
-        <button type="button" role="radio" aria-checked="false" data-seg="out">Outstation</button>
-      </div>
       <div class="seg" id="mode" role="radiogroup" aria-label="View">
         <button type="button" role="radio" aria-checked="true" data-mode="work" title="Parties with a remark today move to the bottom. Tomorrow the list is sorted again.">Action queue</button>
         <button type="button" role="radio" aria-checked="false" data-mode="normal" title="The full list in the normal order.">Standard view</button>
       </div>
+      <button type="button" class="btn show-sm" id="filtersToggle" aria-expanded="false" aria-controls="side">Filters</button>
       <button type="button" class="btn" id="refresh" title="Load the latest data from the sheet">Refresh</button>
       <button type="button" class="btn" id="theme" aria-label="Change theme">Theme</button>
     </div>
   </header>
 
   <div class="banner" id="banner" hidden></div>
+
+  <div class="layout">
+  <aside class="side" id="side" aria-label="Filters">
+    <div class="side-head">
+      <h2>Filters</h2>
+      <button type="button" class="btn mini" id="clear">Clear all</button>
+    </div>
+
+    <div class="fgroup">
+      <label class="flabel" for="q">Search</label>
+      <input id="q" type="search" placeholder="Party, city, bill no." autocomplete="off">
+    </div>
+
+    <div class="fgroup">
+      <span class="flabel" id="lblSeg">Agent group</span>
+      <div class="seg" id="segment" role="radiogroup" aria-label="Agent group">
+              <button type="button" role="radio" aria-checked="true" data-seg="all">All</button>
+              <button type="button" role="radio" aria-checked="false" data-seg="local">Local</button>
+              <button type="button" role="radio" aria-checked="false" data-seg="out">Outstation</button>
+            </div>
+    </div>
+
+    <div class="fgroup">
+      <span class="flabel">Status</span>
+      <label class="chip"><input type="checkbox" id="fOverdue" checked> Overdue only</label>
+      <label class="chip"><input type="checkbox" id="fFollow"> Follow-up due</label>
+      <label class="chip"><input type="checkbox" id="fWa"> Has WhatsApp number</label>
+    </div>
+
+    <div class="fgroup">
+      <label class="flabel" for="fAge">Age (Days)</label>
+      <select id="fAge"><option value="">All ages</option></select>
+      <div class="pair">
+        <input id="fDaysMin" type="number" min="0" inputmode="numeric" placeholder="Days from" aria-label="Days from">
+        <input id="fDaysMax" type="number" min="0" inputmode="numeric" placeholder="Days to" aria-label="Days to">
+      </div>
+    </div>
+
+    <div class="fgroup">
+      <label class="flabel" for="fAgent">Agent</label>
+      <select id="fAgent"><option value="">All agents</option></select>
+      <label class="flabel" for="fState">State</label>
+      <select id="fState"><option value="">All states</option></select>
+      <label class="flabel" for="fCity">City</label>
+      <select id="fCity"><option value="">All cities</option></select>
+    </div>
+
+    <div class="fgroup">
+      <label class="flabel" for="fDoc">Bill type</label>
+      <select id="fDoc"><option value="">All types</option></select>
+      <label class="flabel" for="fRef">Ref. No. starts with</label>
+      <select id="fRef">
+        <option value="">Any</option>
+        <option value="TD">TD</option>
+        <option value="DTP">DTP</option>
+        <option value="DIS">DIS</option>
+        <option value="OTHER">Other (not TD, DTP, DIS)</option>
+      </select>
+    </div>
+
+    <div class="fgroup">
+      <span class="flabel">Due date</span>
+      <div class="pair">
+        <input id="fDueFrom" type="date" aria-label="Due date from">
+        <input id="fDueTo" type="date" aria-label="Due date to">
+      </div>
+      <label class="flabel" for="fMinOd">Party overdue at least (₹)</label>
+      <input id="fMinOd" type="number" min="0" inputmode="numeric" placeholder="For example 100000">
+    </div>
+
+    <div class="fgroup">
+      <label class="flabel" for="fRstat">Latest remark status</label>
+      <select id="fRstat"><option value="">Any</option><option value="__none">No remark yet</option></select>
+      <label class="flabel" for="fRact">Remark activity</label>
+      <select id="fRact">
+        <option value="">Any</option>
+        <option value="today">Remark added today</option>
+        <option value="notoday">No remark today</option>
+      </select>
+    </div>
+  </aside>
 
   <main>
     <div class="scope" id="scope" hidden role="status"></div>
@@ -59,20 +136,7 @@
     <section class="card" id="parties" aria-labelledby="partiesTitle">
       <div class="list-head">
         <h2 id="partiesTitle">Parties</h2>
-        <div class="filters">
-          <label class="sr" for="q">Search party, city or bill</label>
-          <input id="q" type="search" placeholder="Search party, city, bill no." autocomplete="off">
-          <label class="sr" for="fAgent">Agent</label>
-          <select id="fAgent"><option value="">All agents</option></select>
-          <label class="sr" for="fState">State</label>
-          <select id="fState"><option value="">All states</option></select>
-          <label class="sr" for="fCity">City</label>
-          <select id="fCity"><option value="">All cities</option></select>
-          <label class="chip"><input type="checkbox" id="fOverdue" checked> Overdue only</label>
-          <label class="chip"><input type="checkbox" id="fFollow"> Follow-up due</label>
-          <button type="button" class="btn" id="clear">Clear</button>
-          <button type="button" class="btn primary" id="export">Export CSV</button>
-        </div>
+        <button type="button" class="btn primary" id="export">Export CSV</button>
       </div>
       <p class="muted small" id="filterNote"></p>
       <div class="table-wrap">
@@ -87,6 +151,7 @@
       </div>
     </section>
   </main>
+  </div>
 
   <div class="selbar" id="selbar" hidden role="region" aria-label="Selected parties">
     <div class="grow"><strong id="selCount"></strong><span class="muted small" id="selHint" style="display:block"></span></div>
