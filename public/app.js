@@ -303,7 +303,7 @@
   /* ---------- render: table ---------- */
   var COLS = [
     { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
-    { k: 'bills', l: 'Overdue bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
+    { k: 'bills', l: 'Overdue bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Overdue days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
     { k: 'city', l: 'City', sm: 1 }, { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Latest remark' }
   ];
 
