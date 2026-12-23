@@ -953,6 +953,8 @@
       $('updated').textContent = S.rows.length + ' bills · updated ' + new Date(S.fetchedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ' · as on ' + showDate(new Date(S.today * DAY).toISOString().slice(0, 10));
       fillFilters(); update();
       if (S.open) { var p = findParty(S.open); if (p) renderDrawer(p); }
+      checkAlerts();
+      if (S.pendingAlert !== undefined) { var pk = S.pendingAlert; S.pendingAlert = undefined; showAlert(pk); }
     }).catch(function (e) {
       $('updated').textContent = 'Could not load data.';
       banner(e.message || String(e), true);
@@ -1019,11 +1021,150 @@
     });
   }
 
+
+  /* ---------- red-days alerts: bell panel, toasts, desktop notifications, install ---------- */
+  var ALERT_KEY = 'partyos.alerts', CHECK_EVERY = 15 * 60 * 1000;
+  var swReg = null, installEvent = null;
+
+  function redParties() {
+    return buildParties(S.rows).filter(function (p) { return p.red; }).map(function (p) {
+      var reds = p.bills.filter(function (b) { return b.red; });
+      return {
+        k: p.k, name: p.name, count: reds.length,
+        days: reds.reduce(function (m, b) { return Math.max(m, b.n || 0); }, 0),
+        amount: reds.reduce(function (t, b) { return t + b.bal; }, 0)
+      };
+    }).sort(function (a, b) { return b.days - a.days; });
+  }
+  function readAlertState() { try { return JSON.parse(localStorage.getItem(ALERT_KEY)) || null; } catch (e) { return null; } }
+  function writeAlertState(v) { try { localStorage.setItem(ALERT_KEY, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } }
+
+  function toast(title, body, key) {
+    var box = $('toasts'), t = el('div', 'toast');
+    t.setAttribute('role', 'status');
+    var x = el('button', 'toast-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close notification');
+    var main = el('button', 'toast-main'); main.type = 'button';
+    main.appendChild(el('strong', '', title)); main.appendChild(el('span', '', body));
+    var done = function () { if (t.parentNode) t.parentNode.removeChild(t); };
+    x.addEventListener('click', done);
+    main.addEventListener('click', function () { done(); showAlert(key); });
+    t.appendChild(main); t.appendChild(x);
+    box.appendChild(t);
+    while (box.children.length > 3) box.removeChild(box.firstChild);
+    setTimeout(done, 12000);
+  }
+
+  function desktopOk() { return 'Notification' in window && Notification.permission === 'granted'; }
+  function desktopNotify(title, body, key, tag) {
+    if (!desktopOk()) return;
+    var opt = { body: body, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', tag: tag, renotify: true, data: { key: key || '' } };
+    if (swReg && swReg.showNotification) swReg.showNotification(title, opt).catch(function () { });
+    else { try { var n = new Notification(title, opt); n.onclick = function () { window.focus(); showAlert(key); n.close(); }; } catch (e) { /* not allowed here */ } }
+  }
+  function announce(title, body, key, tag) { toast(title, body, key); desktopNotify(title, body, key, tag); }
+
+  function names(list, n) {
+    var t = list.slice(0, n).map(function (p) { return p.name + ' (' + p.days + ' d)'; }).join(', ');
+    return t + (list.length > n ? ' and ' + (list.length - n) + ' more' : '');
+  }
+
+  /** Runs after each data load. It finds the parties that are red now and tells the user about new ones. */
+  function checkAlerts() {
+    var cur = redParties(), store = readAlertState(), today = todayIso();
+    var curKeys = {}; cur.forEach(function (p) { curKeys[p.k] = 1; });
+    var prev = store && store.keys ? store.keys : null;
+    var added = prev ? cur.filter(function (p) { return !prev[p.k]; }) : [];
+    var fresh = {};
+    ((store && store.fresh) || []).forEach(function (k) { if (curKeys[k]) fresh[k] = 1; });
+    added.forEach(function (p) { fresh[p.k] = 1; });
+
+    if (cur.length && (!store || store.summary !== today)) {
+      announce('Red days: ' + plural(cur.length, 'party').replace('partys', 'parties'),
+        'Overdue in red: ' + compact(cur.reduce(function (t, p) { return t + p.amount; }, 0)) + '. Oldest: ' + names(cur, 3) + '.',
+        cur[0].k, 'red-summary');
+    } else if (added.length) {
+      announce(plural(added.length, 'party').replace('partys', 'parties') + ' now in red days', names(added, 4) + '.', added[0].k, 'red-new');
+    }
+    S.alerts = { list: cur, fresh: fresh };
+    writeAlertState({ keys: curKeys, summary: cur.length ? today : (store && store.summary) || '', fresh: Object.keys(fresh) });
+    renderBell();
+  }
+
+  function renderBell() {
+    var a = S.alerts || { list: [], fresh: {} }, n = Object.keys(a.fresh).length, b = $('bellBadge');
+    b.hidden = n === 0; b.textContent = n > 9 ? '9+' : String(n);
+    $('bell').title = a.list.length + ' parties with red days' + (n ? ' (' + n + ' new)' : '');
+    if (!$('alerts').hidden) renderAlertsPanel();
+  }
+
+  function renderAlertsPanel() {
+    var a = S.alerts || { list: [], fresh: {} };
+    $('alertsTitle').textContent = 'Red days · ' + a.list.length + (a.list.length === 1 ? ' party' : ' parties');
+    var desk = $('alertsDesk'); desk.textContent = '';
+    if (!('Notification' in window)) desk.appendChild(el('p', 'muted small', 'This browser cannot show desktop notifications.'));
+    else if (Notification.permission === 'granted') desk.appendChild(el('p', 'small ok', '✓ Desktop notifications are on.'));
+    else if (Notification.permission === 'denied') desk.appendChild(el('p', 'muted small', 'Desktop notifications are blocked. Allow them in the site settings of the browser.'));
+    else {
+      var b = el('button', 'btn primary mini', 'Turn on desktop notifications'); b.type = 'button';
+      b.addEventListener('click', function () { Notification.requestPermission().then(function () { renderAlertsPanel(); if (desktopOk()) desktopNotify('Notifications are on', 'You will see red-days alerts here.', '', 'test'); }); });
+      desk.appendChild(b);
+    }
+    var list = $('alertsList'); list.textContent = '';
+    if (!a.list.length) list.appendChild(el('p', 'muted', 'No party has red days now.'));
+    a.list.forEach(function (p) {
+      var row = el('button', 'alert-row' + (a.fresh[p.k] ? ' new' : '')); row.type = 'button';
+      var l = el('span', 'alert-name', p.name);
+      if (a.fresh[p.k]) l.appendChild(el('span', 'badge red', 'New'));
+      row.appendChild(l);
+      row.appendChild(el('span', 'alert-meta', plural(p.count, 'red bill') + ' · ' + money(p.amount)));
+      row.appendChild(el('span', 'alert-days red-text', p.days + ' d'));
+      row.addEventListener('click', function () { closeAlerts(); openParty(p.k); });
+      list.appendChild(row);
+    });
+  }
+  function openAlerts() {
+    renderAlertsPanel(); $('alerts').hidden = false; $('bell').setAttribute('aria-expanded', 'true');
+    if (S.alerts && Object.keys(S.alerts.fresh).length) {          // the user has seen the new ones
+      var seen = S.alerts.fresh; S.alerts.fresh = {};
+      var st = readAlertState() || {}; st.fresh = []; writeAlertState(st);
+      $('bellBadge').hidden = true; S.alerts.seen = seen;
+    }
+  }
+  function closeAlerts() { $('alerts').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); }
+  /** Open the party of a notification. With no known party, open the panel. */
+  function showAlert(key) {
+    if (key && findParty(key)) openParty(key); else openAlerts();
+  }
+
+  function setupApp() {
+    $('bell').addEventListener('click', function () { if ($('alerts').hidden) openAlerts(); else closeAlerts(); });
+    $('alertsClose').addEventListener('click', closeAlerts);
+    document.addEventListener('click', function (e) { if (!$('alerts').hidden && !e.target.closest('.bell-wrap')) closeAlerts(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('alerts').hidden) { closeAlerts(); $('bell').focus(); } });
+
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvent = e; $('install').hidden = false; });
+    window.addEventListener('appinstalled', function () { installEvent = null; $('install').hidden = true; });
+    $('install').addEventListener('click', function () {
+      if (!installEvent) return;
+      installEvent.prompt(); installEvent.userChoice.then(function () { installEvent = null; $('install').hidden = true; });
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').then(function (r) { swReg = r; }).catch(function () { });
+      navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'open-alert') showAlert(e.data.key); });
+    }
+    // Check the sheet again while the app is open. Then new red parties are found without a click.
+    setInterval(function () { if (S.rows.length) load(true); }, CHECK_EVERY);
+    var q = new URLSearchParams(location.search).get('alert');
+    if (q) S.pendingAlert = q === '1' ? '' : q;
+  }
+
   var saved = localStorage.getItem('partyos.theme');
   if (saved) document.documentElement.dataset.theme = saved;
   else if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
 
   bind();
+  setupApp();
   // Look for the extension. It answers within a moment when it is installed.
   toExt({ type: 'ping' });
   setTimeout(function () { if (!S.ext) toExt({ type: 'ping' }); }, 700);

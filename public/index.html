@@ -6,6 +6,9 @@
   <meta name="robots" content="noindex, nofollow">
   <title>Party Outstanding Dashboard</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23674ea7'/%3E%3Cpath d='M8 22V14M16 22V9M24 22v-5' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="theme-color" content="#674ea7">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,6 +20,18 @@
       <p class="muted" id="updated" role="status" aria-live="polite">Loading data&hellip;</p>
     </div>
     <div class="top-actions">
+      <button type="button" class="btn" id="install" hidden>Install app</button>
+      <div class="bell-wrap">
+        <button type="button" class="btn bell" id="bell" aria-haspopup="true" aria-expanded="false" aria-controls="alerts" title="Parties with red days">
+          <span aria-hidden="true">&#128276;</span><span class="sr"> Alerts</span><span class="bell-badge" id="bellBadge" hidden></span>
+        </button>
+        <section class="alerts" id="alerts" hidden aria-label="Red days alerts">
+          <div class="alerts-head"><h2 id="alertsTitle">Red days</h2><button type="button" class="btn mini" id="alertsClose">Close</button></div>
+          <p class="muted small" id="alertsRule">TD or DIS bill with 30+ days, other bill with 60+ days.</p>
+          <div class="alerts-desk" id="alertsDesk"></div>
+          <div class="alerts-list" id="alertsList"></div>
+        </section>
+      </div>
       <button type="button" class="btn show-sm" id="filtersToggle" aria-expanded="false" aria-controls="side">Filters</button>
       <button type="button" class="btn" id="refresh" title="Load the latest data from the sheet">Refresh</button>
       <button type="button" class="btn" id="theme" aria-label="Change theme">Theme</button>
@@ -167,6 +182,8 @@
     <div class="grow"><span id="runText"></span><div class="bar"><i id="runBar"></i></div></div>
     <button type="button" class="btn mini" id="runStop">Stop</button>
   </div>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
 
   <div class="scrim" id="scrim" hidden></div>
   <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" hidden>
