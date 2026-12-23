@@ -797,7 +797,7 @@
       .catch(function (err) { btn.disabled = false; msg.textContent = 'Not saved: ' + err.message; });
   }
 
-  function afterSave(p) { compute(); renderKpis(); renderTable(); renderCharts(); var np = findParty(p.k); if (np) renderDrawer(np); }
+  function afterSave(p) { compute(); renderKpis(); renderTable(); renderCharts(); refreshAlertList(); var np = findParty(p.k); if (np) renderDrawer(np); }
   function byTime(a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; }
   function loadLocal() { try { return JSON.parse(localStorage.getItem('partyos.local') || '[]'); } catch (e) { return []; } }
 
@@ -929,7 +929,18 @@
     box.appendChild(b);
   }
 
-  function update() { compute(); renderScope(); renderKpis(); renderCharts(); renderTable(); }
+  /** Keep the bell list current after a remark is saved, edited or deleted. */
+  function refreshAlertList() {
+    if (!S.alerts || !S.rows.length) return;
+    var all = redParties();
+    S.alerts.list = all.filter(function (p) { return !p.done; });
+    S.alerts.doneCount = all.length - S.alerts.list.length;
+    var keep = {}; S.alerts.list.forEach(function (p) { if (S.alerts.fresh[p.k]) keep[p.k] = 1; });
+    S.alerts.fresh = keep;
+    renderBell();
+  }
+
+  function update() { compute(); renderScope(); renderKpis(); renderCharts(); renderTable(); refreshAlertList(); }
 
   function load(force) {
     $('updated').textContent = 'Loading data…';
@@ -1033,7 +1044,8 @@
       return {
         k: p.k, name: p.name, count: reds.length,
         days: reds.reduce(function (m, b) { return Math.max(m, b.n || 0); }, 0),
-        amount: reds.reduce(function (t, b) { return t + b.bal; }, 0)
+        amount: reds.reduce(function (t, b) { return t + b.bal; }, 0),
+        done: !!(S.latest && S.latest.done[p.k])          // a remark was added today
       };
     }).sort(function (a, b) { return b.days - a.days; });
   }
@@ -1072,8 +1084,10 @@
 
   /** Runs after each data load. It finds the parties that are red now and tells the user about new ones. */
   function checkAlerts() {
-    var cur = redParties(), store = readAlertState(), today = todayIso();
-    var curKeys = {}; cur.forEach(function (p) { curKeys[p.k] = 1; });
+    var all = redParties(), store = readAlertState(), today = todayIso();
+    // New red parties are found among all red parties. The list and the messages show only parties without a remark today.
+    var cur = all.filter(function (p) { return !p.done; });
+    var curKeys = {}; all.forEach(function (p) { curKeys[p.k] = 1; });
     var prev = store && store.keys ? store.keys : null;
     var added = prev ? cur.filter(function (p) { return !prev[p.k]; }) : [];
     var fresh = {};
@@ -1087,7 +1101,7 @@
     } else if (added.length) {
       announce(plural(added.length, 'party').replace('partys', 'parties') + ' now in red days', names(added, 4) + '.', added[0].k, 'red-new');
     }
-    S.alerts = { list: cur, fresh: fresh };
+    S.alerts = { list: cur, doneCount: all.length - cur.length, fresh: fresh };
     writeAlertState({ keys: curKeys, summary: cur.length ? today : (store && store.summary) || '', fresh: Object.keys(fresh) });
     renderBell();
   }
@@ -1102,6 +1116,7 @@
   function renderAlertsPanel() {
     var a = S.alerts || { list: [], fresh: {} };
     $('alertsTitle').textContent = 'Red days · ' + a.list.length + (a.list.length === 1 ? ' party' : ' parties');
+    $('alertsRule').textContent = 'TD or DIS bill with 30+ days, other bill with 60+ days.' + (a.doneCount ? ' Hidden: ' + a.doneCount + (a.doneCount === 1 ? ' party that has' : ' parties that have') + ' a remark today.' : '');
     var desk = $('alertsDesk'); desk.textContent = '';
     if (!('Notification' in window)) desk.appendChild(el('p', 'muted small', 'This browser cannot show desktop notifications.'));
     else if (Notification.permission === 'granted') {
@@ -1132,7 +1147,7 @@
       desk.appendChild(b);
     }
     var list = $('alertsList'); list.textContent = '';
-    if (!a.list.length) list.appendChild(el('p', 'muted', 'No party has red days now.'));
+    if (!a.list.length) list.appendChild(el('p', 'muted', a.doneCount ? 'Every red party has a remark today.' : 'No party has red days now.'));
     a.list.forEach(function (p) {
       var row = el('button', 'alert-row' + (a.fresh[p.k] ? ' new' : '')); row.type = 'button';
       var l = el('span', 'alert-name', p.name);
