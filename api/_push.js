@@ -1,6 +1,5 @@
 'use strict';
 
-const webpush = require('web-push');
 const { get, put } = require('@vercel/blob');
 const { fetchTab } = require('./_lib');
 const { loadRows } = require('./data');
@@ -136,15 +135,19 @@ function buildMessage(result) {
 
 /* ---------- sending ---------- */
 
-function configure() {
+/** web-push is an ES module, so it is loaded with import(). */
+async function configure() {
   const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
   if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) throw new Error('Push keys are not set.');
+  const mod = await import('web-push');
+  const webpush = mod.default || mod;
   webpush.setVapidDetails(VAPID_SUBJECT || 'https://partyos-detail.vercel.app', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  return webpush;
 }
 
 /** Sends one message to every saved device. Removes devices that no longer exist. */
 async function sendAll(state, message) {
-  configure();
+  const webpush = await configure();
   const payload = JSON.stringify(message);
   let sent = 0, removed = 0, failed = 0;
 
