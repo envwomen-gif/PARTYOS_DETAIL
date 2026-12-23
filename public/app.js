@@ -1104,12 +1104,28 @@
     $('alertsTitle').textContent = 'Red days · ' + a.list.length + (a.list.length === 1 ? ' party' : ' parties');
     var desk = $('alertsDesk'); desk.textContent = '';
     if (!('Notification' in window)) desk.appendChild(el('p', 'muted small', 'This browser cannot show desktop notifications.'));
-    else if (Notification.permission === 'granted') desk.appendChild(el('p', 'small ok', S.pushState === 'ok' ? '✓ Desktop notifications are on. You get one at 10:00 and one at 16:00.' : S.pushState === 'fail' ? 'Desktop notifications are allowed, but this device could not register. Close and open the app, then try again.' : '✓ Allowed. Registering this device…'));
+    else if (Notification.permission === 'granted') {
+      if (pushOff()) {
+        desk.appendChild(el('p', 'muted small', 'Desktop notifications are off on this device.'));
+        var on = el('button', 'btn primary mini', 'Turn on'); on.type = 'button';
+        on.addEventListener('click', function () { setPushOff(false); subscribePush(true).then(renderAlertsPanel); });
+        desk.appendChild(on);
+      } else {
+        desk.appendChild(el('p', 'small ' + (S.pushState === 'fail' ? 'muted' : 'ok'),
+          S.pushState === 'ok' ? '✓ Desktop notifications are on. You get one at 10:00 and one at 16:00.'
+            : S.pushState === 'fail' ? 'Allowed, but this device could not register. Close and open the app, then try again.'
+            : '✓ Allowed. Registering this device…'));
+        var off = el('button', 'btn mini', 'Turn off'); off.type = 'button';
+        off.addEventListener('click', function () { unsubscribePush().then(renderAlertsPanel); });
+        desk.appendChild(off);
+      }
+    }
     else if (Notification.permission === 'denied') desk.appendChild(el('p', 'muted small', 'Desktop notifications are blocked. Allow them in the site settings of the browser.'));
     else {
       var b = el('button', 'btn primary mini', 'Turn on desktop notifications'); b.type = 'button';
       b.addEventListener('click', function () {
         Notification.requestPermission().then(function () {
+          setPushOff(false);
           return desktopOk() ? subscribePush(true) : null;
         }).then(function () { renderAlertsPanel(); });
       });
@@ -1142,9 +1158,26 @@
     if (key && findParty(key)) openParty(key); else openAlerts();
   }
 
+  /** The user turned notifications off on this device. */
+  function pushOff() { try { return localStorage.getItem('partyos.pushOff') === '1'; } catch (e) { return false; } }
+  function setPushOff(v) { try { if (v) localStorage.setItem('partyos.pushOff', '1'); else localStorage.removeItem('partyos.pushOff'); } catch (e) { /* storage blocked */ } }
+
+  /** Stop the push messages on this device and remove the device from the server list. */
+  function unsubscribePush() {
+    setPushOff(true); S.pushState = 'off';
+    if (!('serviceWorker' in navigator)) return Promise.resolve();
+    return navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+      if (!sub) return null;
+      var endpoint = sub.endpoint;
+      return fetch('/api/push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: endpoint }) })
+        .catch(function () { /* the server also removes dead devices by itself */ })
+        .then(function () { return sub.unsubscribe(); });
+    }).catch(function () { });
+  }
+
   /** Register this device for the 10:00 and 16:00 push messages. */
   function subscribePush(verbose) {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !desktopOk()) return Promise.resolve();
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !desktopOk() || (!verbose && pushOff())) return Promise.resolve();
     var b64 = function (t) {
       var p = (t + '='.repeat((4 - t.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'), raw = atob(p), out = new Uint8Array(raw.length);
       for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
