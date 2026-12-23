@@ -72,3 +72,12 @@ Numbers come from the tab **Whatsapp**: `Party | Whatsapp 1 … Whatsapp 10`. Th
 - **Party panel:** one button for each number (1 to 10). A button opens WhatsApp Web with the reminder. **WhatsApp all** sends to all numbers of the party, one by one.
 - **Main list:** select parties with the check boxes, then press **WhatsApp selected**. The message goes to all numbers of each selected party. Only parties with an overdue amount and a number can be selected.
 - Bulk sending needs the Chrome extension in `extension/` (version 2.3, also at `/wa-extension.zip`). Install it in `chrome://extensions` (Developer mode > Load unpacked), then reload the dashboard. WhatsApp Web must be logged in. Press **Start sending** in the WhatsApp tab. The extension sends at most 100 messages in one run, with a pause of 10 to 25 seconds between messages.
+
+## Notifications at 10:00 and 16:00 (India time)
+
+- Two Vercel timers call `/api/notify` at about 10:00 and 16:00 India time (Hobby plan: it can be late by up to one hour).
+- The function finds red-days parties and removes parties that got a remark today. If any party is left, it sends one push message to every saved device. If none is left, it sends nothing.
+- Each user turns it on once per device: bell button, then "Turn on desktop notifications".
+- Saved devices are kept in a private Vercel Blob store (`partyos-push`).
+- Env vars: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`, and `BLOB_READ_WRITE_TOKEN` (made by the Blob store).
+- Check without sending: call `/api/notify?dry=1` with the header `Authorization: Bearer <CRON_SECRET>`.

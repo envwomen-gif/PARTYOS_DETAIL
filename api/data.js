@@ -39,10 +39,10 @@ function isoDate(v) {
   return dt.toISOString().slice(0, 10);
 }
 
-module.exports = async function handler(req, res) {
-  try {
+/** Reads the Data tab and returns the bill rows. */
+async function loadRows() {
     const table = await fetchTab('Data');
-    if (table.length < 2) return send(res, 200, { rows: [], fetchedAt: Date.now() });
+    if (table.length < 2) return [];
 
     const header = table[0].map((h) => clean(h).toLowerCase());
     const col = {};
@@ -85,8 +85,17 @@ module.exports = async function handler(req, res) {
       });
     });
 
+    return rows;
+}
+
+async function handler(req, res) {
+  try {
+    const rows = await loadRows();
     send(res, 200, { rows, fetchedAt: Date.now() }, 'public, s-maxage=60, stale-while-revalidate=300');
   } catch (error) {
     send(res, 502, { error: error.message || String(error) });
   }
-};
+}
+
+module.exports = handler;
+module.exports.loadRows = loadRows;

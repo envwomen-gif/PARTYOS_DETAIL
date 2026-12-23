@@ -39,5 +39,15 @@
         }
       ]
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/notify",
+      "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/notify",
+      "schedule": "30 10 * * *"
+    }
   ]
 }

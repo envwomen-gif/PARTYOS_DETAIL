@@ -954,6 +954,7 @@
       fillFilters(); update();
       if (S.open) { var p = findParty(S.open); if (p) renderDrawer(p); }
       checkAlerts();
+      if (!S.pushTried) { S.pushTried = true; subscribePush(false); }
       if (S.pendingAlert !== undefined) { var pk = S.pendingAlert; S.pendingAlert = undefined; showAlert(pk); }
     }).catch(function (e) {
       $('updated').textContent = 'Could not load data.';
@@ -1061,7 +1062,8 @@
     if (swReg && swReg.showNotification) swReg.showNotification(title, opt).catch(function () { });
     else { try { var n = new Notification(title, opt); n.onclick = function () { window.focus(); showAlert(key); n.close(); }; } catch (e) { /* not allowed here */ } }
   }
-  function announce(title, body, key, tag) { toast(title, body, key); desktopNotify(title, body, key, tag); }
+  // In the page: a pop-up in the corner only. The desktop notification comes from the server at 10:00 and 16:00.
+  function announce(title, body, key) { toast(title, body, key); }
 
   function names(list, n) {
     var t = list.slice(0, n).map(function (p) { return p.name + ' (' + p.days + ' d)'; }).join(', ');
@@ -1102,11 +1104,15 @@
     $('alertsTitle').textContent = 'Red days · ' + a.list.length + (a.list.length === 1 ? ' party' : ' parties');
     var desk = $('alertsDesk'); desk.textContent = '';
     if (!('Notification' in window)) desk.appendChild(el('p', 'muted small', 'This browser cannot show desktop notifications.'));
-    else if (Notification.permission === 'granted') desk.appendChild(el('p', 'small ok', '✓ Desktop notifications are on.'));
+    else if (Notification.permission === 'granted') desk.appendChild(el('p', 'small ok', S.pushState === 'ok' ? '✓ Desktop notifications are on. You get one at 10:00 and one at 16:00.' : S.pushState === 'fail' ? 'Desktop notifications are allowed, but this device could not register. Close and open the app, then try again.' : '✓ Allowed. Registering this device…'));
     else if (Notification.permission === 'denied') desk.appendChild(el('p', 'muted small', 'Desktop notifications are blocked. Allow them in the site settings of the browser.'));
     else {
       var b = el('button', 'btn primary mini', 'Turn on desktop notifications'); b.type = 'button';
-      b.addEventListener('click', function () { Notification.requestPermission().then(function () { renderAlertsPanel(); if (desktopOk()) desktopNotify('Notifications are on', 'You will see red-days alerts here.', '', 'test'); }); });
+      b.addEventListener('click', function () {
+        Notification.requestPermission().then(function () {
+          return desktopOk() ? subscribePush(true) : null;
+        }).then(function () { renderAlertsPanel(); });
+      });
       desk.appendChild(b);
     }
     var list = $('alertsList'); list.textContent = '';
@@ -1134,6 +1140,29 @@
   /** Open the party of a notification. With no known party, open the panel. */
   function showAlert(key) {
     if (key && findParty(key)) openParty(key); else openAlerts();
+  }
+
+  /** Register this device for the 10:00 and 16:00 push messages. */
+  function subscribePush(verbose) {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !desktopOk()) return Promise.resolve();
+    var b64 = function (t) {
+      var p = (t + '='.repeat((4 - t.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'), raw = atob(p), out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    };
+    return Promise.all([navigator.serviceWorker.ready, fetch('/api/push').then(function (r) { return r.json(); })]).then(function (res) {
+      var reg = res[0], cfg = res[1];
+      if (!cfg.publicKey) throw new Error('Push is not set up on the server.');
+      return reg.pushManager.getSubscription().then(function (sub) {
+        return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(cfg.publicKey) });
+      });
+    }).then(function (sub) {
+      return fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON() }) })
+        .then(function (r) { if (!r.ok) throw new Error('The server did not save this device.'); S.pushState = 'ok'; });
+    }).catch(function (e) {
+      S.pushState = 'fail';
+      if (verbose) toast('Notifications', e.message || 'This device could not be registered.', '');
+    });
   }
 
   function setupApp() {
