@@ -170,3 +170,5 @@ td input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .35; }
 tr.done-today { opacity: .62; }
 tr.done-today:hover { opacity: 1; }
 td .badge.green { margin-top: 2px; }
+
+.scope { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 14px; border-radius: 12px; background: var(--soft); color: var(--accent); font-weight: 600; border: 1px solid var(--accent); }

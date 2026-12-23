@@ -34,21 +34,23 @@
   <div class="banner" id="banner" hidden></div>
 
   <main>
+    <div class="scope" id="scope" hidden role="status"></div>
+
     <section class="kpis" id="kpis" aria-label="Key figures"></section>
 
     <section class="grid3" aria-label="Charts">
       <article class="card">
-        <h2>Overdue by age</h2>
-        <p class="muted small">Days column of the sheet. Select a bar to filter the list.</p>
+        <h2>Outstanding by age</h2>
+        <p class="muted small">Days column of the sheet. Select a bar: the cards, charts and list change.</p>
         <div id="chartAge" class="bars"></div>
       </article>
       <article class="card">
-        <h2>Top 10 parties by overdue</h2>
+        <h2 id="titleParty">Top 10 parties by overdue</h2>
         <p class="muted small">Select a bar to open the party.</p>
         <div id="chartParty" class="bars"></div>
       </article>
       <article class="card">
-        <h2>Overdue by agent</h2>
+        <h2 id="titleAgent">Overdue by agent</h2>
         <p class="muted small">Select a bar to filter the list.</p>
         <div id="chartAgent" class="bars"></div>
       </article>

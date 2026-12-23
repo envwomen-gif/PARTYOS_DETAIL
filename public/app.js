@@ -13,7 +13,9 @@
     { id: 'b30', label: 'Up to 30 days', min: -Infinity, max: 30, tone: '#8a74c9' },
     { id: 'b60', label: '31 – 60 days', min: 31, max: 60, tone: '#c9822b' },
     { id: 'b90', label: '61 – 90 days', min: 61, max: 90, tone: '#d4572f' },
-    { id: 'b90p', label: 'Over 90 days', min: 91, max: Infinity, tone: 'var(--red)' }
+    { id: 'b180', label: '91 – 180 days', min: 91, max: 180, tone: '#c4262e' },
+    { id: 'b360', label: '181 – 360 days', min: 181, max: 360, tone: '#a3151f' },
+    { id: 'b360p', label: 'Over 360 days', min: 361, max: Infinity, tone: '#6e0d14' }
   ];
   // Red rule (same as the Apps Script report): "TD" or "DIS" in Doc/Ref and Days >= 30, or Days >= 60.
   var RED_TOKEN = /TD|DIS/i, RED_DAYS_TOKEN = 30, RED_DAYS_OTHER = 60;
@@ -161,14 +163,15 @@
       return (!S.agent || (r.ag || '(No agent)') === S.agent) &&
         (!S.state || r.st === S.state) && (!S.city || r.ci === S.city);
     });
-    S.scopeRows = rows;
+    S.baseRows = rows;                                   // before the age filter (the age chart uses these)
+    if (S.bucket) rows = rows.filter(function (r) { return r.bucket === S.bucket; });
+    S.scopeRows = rows;                                  // KPI cards, charts and list use these
     var latest = latestRemarks();
     S.latest = latest;
 
     var q = S.q.trim().toLowerCase();
     var parties = buildParties(rows).filter(function (p) {
       if (S.overdueOnly && p.overdue <= 0) return false;
-      if (S.bucket && !p.bills.some(function (b) { return b.bucket === S.bucket && b.overdue; })) return false;
       if (S.followOnly && !followDue(latest.byParty[p.k])) return false;
       if (q) {
         var hay = (p.name + ' ' + p.city + ' ' + p.state + ' ' + p.area + ' ' + p.agent).toLowerCase();
@@ -264,9 +267,12 @@
     var rows = S.scopeRows;
     var ageSum = {}, agent = {}, party = {};
     BUCKETS.forEach(function (b) { ageSum[b.id] = 0; });
+    S.baseRows.forEach(function (r) { if (r.bal > 0) ageSum[r.bucket] = (ageSum[r.bucket] || 0) + r.bal; });
+    var notDueView = S.bucket === 'notdue';          // with "Not yet due" selected, the charts count the not-due bills
+    $('titleParty').textContent = 'Top 10 parties by ' + (notDueView ? 'not-due amount' : 'overdue');
+    $('titleAgent').textContent = (notDueView ? 'Not due' : 'Overdue') + ' by agent';
     rows.forEach(function (r) {
-      if (r.bal > 0) ageSum[r.bucket] = (ageSum[r.bucket] || 0) + r.bal;
-      if (r.overdue) {
+      if (notDueView ? (r.bal > 0 && !r.overdue) : r.overdue) {
         var ag = r.ag || '(No agent)';
         agent[ag] = (agent[ag] || 0) + r.bal;
         party[r.a] = (party[r.a] || 0) + r.bal;
@@ -275,10 +281,7 @@
 
     barRows($('chartAge'), BUCKETS.map(function (b) {
       return { label: b.label, value: ageSum[b.id], tone: b.tone, id: b.id, on: S.bucket === b.id };
-    }), { onClick: function (i) {
-      if (i.id === 'notdue') { S.overdueOnly = false; $('fOverdue').checked = false; }
-      S.bucket = S.bucket === i.id ? '' : i.id; S.page = 0; update();
-    } });
+    }), { onClick: function (i) { setBucket(S.bucket === i.id ? '' : i.id); } });
 
     var topParties = Object.keys(party).map(function (k) { return { label: k, value: party[k] }; })
       .sort(function (a, b) { return b.value - a.value; }).slice(0, 10);
@@ -391,7 +394,6 @@
     $('next').disabled = S.page >= pages - 1;
 
     var notes = [];
-    if (S.bucket) notes.push('Age: ' + BUCKETS.filter(function (b) { return b.id === S.bucket; })[0].label);
     if (S.agent) notes.push('Agent: ' + S.agent);
     if (S.mode === 'work') {
       var doneCount = S.parties.filter(function (p) { return S.latest.done[p.k]; }).length;
@@ -632,7 +634,8 @@
 
   function itemsFor(parties) {
     var out = [];
-    parties.forEach(function (p) {
+    parties.forEach(function (part) {
+      var p = findParty(part.k) || part;      // the full party, not only the bills in the age filter
       var text = reminderText(p), nums = partyNumbers(p);
       nums.forEach(function (d, i) { out.push({ name: p.name + (nums.length > 1 ? ' (' + (i + 1) + ')' : ''), phone: d, text: text }); });
     });
@@ -807,7 +810,36 @@
     b.hidden = !text; b.textContent = text || ''; b.className = 'banner' + (isError ? ' error' : '');
   }
 
-  function update() { compute(); renderKpis(); renderCharts(); renderTable(); }
+  /** Age filter. It changes the KPI cards, the charts and the party list together. */
+  function setBucket(id) {
+    // "Not yet due" has no overdue amount, so the "Overdue only" filter must be off for it.
+    if (id === 'notdue' && S.bucket !== 'notdue') { S.savedOverdueOnly = S.overdueOnly; S.overdueOnly = false; }
+    else if (S.bucket === 'notdue' && id !== 'notdue' && S.savedOverdueOnly != null) { S.overdueOnly = S.savedOverdueOnly; S.savedOverdueOnly = null; }
+    S.bucket = id; S.page = 0;
+    $('fOverdue').checked = S.overdueOnly;
+    update();
+  }
+
+  function renderScope() {
+    var box = $('scope'), parts = [];
+    if (S.bucket) parts.push('Age: ' + BUCKETS.filter(function (b) { return b.id === S.bucket; })[0].label);
+    if (S.agent) parts.push('Agent: ' + S.agent);
+    if (S.state) parts.push('State: ' + S.state);
+    if (S.city) parts.push('City: ' + S.city);
+    box.hidden = parts.length === 0;
+    box.textContent = '';
+    if (!parts.length) return;
+    box.appendChild(el('span', '', 'Showing only → ' + parts.join(' · ')));
+    var b = el('button', 'btn mini', 'Show all'); b.type = 'button';
+    b.addEventListener('click', function () {
+      S.bucket = ''; S.agent = ''; S.state = ''; S.city = ''; S.page = 0;
+      if (S.savedOverdueOnly != null) { S.overdueOnly = S.savedOverdueOnly; S.savedOverdueOnly = null; $('fOverdue').checked = S.overdueOnly; }
+      fillFilters(); update();
+    });
+    box.appendChild(b);
+  }
+
+  function update() { compute(); renderScope(); renderKpis(); renderCharts(); renderTable(); }
 
   function load(force) {
     $('updated').textContent = 'Loading data…';
@@ -861,7 +893,7 @@
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('fFollow').addEventListener('change', function () { S.followOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('clear').addEventListener('click', function () {
-      S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.overdueOnly = true; S.followOnly = false; S.page = 0;
+      S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.savedOverdueOnly = null; S.overdueOnly = true; S.followOnly = false; S.page = 0;
       $('q').value = ''; $('fOverdue').checked = true; $('fFollow').checked = false; fillFilters(); update();
     });
     $('export').addEventListener('click', exportCsv);
