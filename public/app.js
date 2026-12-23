@@ -228,10 +228,8 @@
     var cards = [
       { id: 'total', c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Overdue + not yet due, before credits' },
       { id: 'overdue', c: 'red', l: 'Overdue', v: compact(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
-      { id: 'net', c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
       { id: 'notdue', c: '', l: 'Not yet due', v: compact(notDue), s: 'Bills with a future due date' },
-      { id: 'over60', c: 'red', l: 'Over 60 days', v: compact(over60), s: 'Overdue bills with Days above 60' },
-      { id: 'red', c: 'red', l: 'Critical (red rule)', v: compact(red), s: 'Same rule as the Overdue Report' },
+      { id: 'net', c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
       { id: 'credit', c: 'green', l: 'Credits on account', v: compact(credit), s: 'Credit notes and unadjusted receipts' },
       { id: 'follow', c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest bill: ' + oldest + ' days' : 'No overdue bills' }
     ];
@@ -826,12 +824,10 @@
     b.hidden = !text; b.textContent = text || ''; b.className = 'banner' + (isError ? ' error' : '');
   }
 
-  var CARD_LABELS = { overdue: 'Overdue bills', notdue: 'Not yet due', over60: 'Over 60 days', red: 'Critical (red rule)', credit: 'Credits on account' };
+  var CARD_LABELS = { overdue: 'Overdue bills', notdue: 'Not yet due', credit: 'Credits on account' };
   var CARD_TESTS = {
     overdue: function (r) { return r.overdue; },
     notdue: function (r) { return r.bal > 0 && !r.overdue; },
-    over60: function (r) { return r.overdue && r.n > 60; },
-    red: function (r) { return r.overdue && r.red; },
     credit: function (r) { return r.credit; }
   };
 
