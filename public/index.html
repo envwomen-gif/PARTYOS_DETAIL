@@ -17,10 +17,6 @@
       <p class="muted" id="updated" role="status" aria-live="polite">Loading data&hellip;</p>
     </div>
     <div class="top-actions">
-      <div class="seg" id="mode" role="radiogroup" aria-label="View">
-        <button type="button" role="radio" aria-checked="true" data-mode="work" title="Parties with a remark today move to the bottom. Tomorrow the list is sorted again.">Action queue</button>
-        <button type="button" role="radio" aria-checked="false" data-mode="normal" title="The full list in the normal order.">Standard view</button>
-      </div>
       <button type="button" class="btn show-sm" id="filtersToggle" aria-expanded="false" aria-controls="side">Filters</button>
       <button type="button" class="btn" id="refresh" title="Load the latest data from the sheet">Refresh</button>
       <button type="button" class="btn" id="theme" aria-label="Change theme">Theme</button>
@@ -39,6 +35,14 @@
     <div class="fgroup">
       <label class="flabel" for="q">Search</label>
       <input id="q" type="search" placeholder="Party, city, bill no." autocomplete="off">
+    </div>
+
+    <div class="fgroup">
+      <span class="flabel">View</span>
+      <div class="seg" id="mode" role="radiogroup" aria-label="View">
+      <button type="button" role="radio" aria-checked="true" data-mode="work" title="Parties with a remark today move to the bottom. Tomorrow the list is sorted again.">Action queue</button>
+      <button type="button" role="radio" aria-checked="false" data-mode="normal" title="The full list in the normal order.">Standard view</button>
+    </div>
     </div>
 
     <div class="fgroup">
