@@ -132,13 +132,15 @@
       var k = r.a.toUpperCase();
       var p = map[k];
       if (!p) {
-        p = map[k] = { name: r.a, k: k, bills: [], bal: 0, overdue: 0, credit: 0, count: 0, odCount: 0,
+        p = map[k] = { name: r.a, k: k, bills: [], bal: 0, overdue: 0, credit: 0, count: 0, odCount: 0, open: 0,
           maxOd: 0, agent: '', city: '', state: '', area: '', mo: '', ph: '', cp: '', em: '', ad: '', red: false };
         list.push(p);
       }
       p.bills.push(r);
       p.bal += r.bal;
-      if (r.overdue) { p.overdue += r.bal; p.odCount++; p.maxOd = Math.max(p.maxOd, r.n); if (r.red) p.red = true; }
+      // Days = the Days column of the sheet, for every bill that still has a balance (not only overdue bills).
+      if (r.bal > 0) { p.open++; p.maxOd = Math.max(p.maxOd, r.n || 0); }
+      if (r.overdue) { p.overdue += r.bal; p.odCount++; if (r.red) p.red = true; }
       if (r.credit) p.credit += r.bal;
       p.count++;
       ['ag:agent', 'ci:city', 'st:state', 'ar:area', 'mo:mo', 'ph:ph', 'cp:cp', 'em:em', 'ad:ad'].forEach(function (pair) {
@@ -290,7 +292,7 @@
   /* ---------- render: table ---------- */
   var COLS = [
     { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
-    { k: 'bills', l: 'Bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
+    { k: 'bills', l: 'Overdue bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
     { k: 'city', l: 'City', sm: 1 }, { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Latest remark' }
   ];
 
@@ -361,8 +363,8 @@
       tr.appendChild(td);
       tr.appendChild(el('td', 'num', p.overdue > 0 ? money(p.overdue) : '–'));
       tr.appendChild(el('td', 'num hide-sm' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
-      tr.appendChild(el('td', 'num hide-sm', String(p.odCount)));
-      tr.appendChild(el('td', 'num', p.maxOd ? p.maxOd + ' d' : '–'));
+      var bc = el('td', 'num hide-sm', p.odCount + ' of ' + p.open); bc.title = p.odCount + ' overdue bills of ' + p.open + ' open bills'; tr.appendChild(bc);
+      tr.appendChild(el('td', 'num', p.open ? p.maxOd + ' d' : '–'));
       tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
       tr.appendChild(el('td', 'hide-sm', p.city));
       tr.appendChild(el('td', 'num hide-sm', String(partyNumbers(p).length || '–')));
@@ -442,7 +444,7 @@
 
     // Stats
     var stats = el('div', 'stats');
-    [['Overdue', money(p.overdue)], ['Net balance', money(p.bal)], ['Overdue bills', String(p.odCount)], ['Oldest (Days)', p.maxOd ? p.maxOd + ' days' : '–']]
+    [['Overdue', money(p.overdue)], ['Net balance', money(p.bal)], ['Overdue bills', p.odCount + ' of ' + p.open + ' open'], ['Oldest (Days)', p.open ? p.maxOd + ' days' : '–']]
       .forEach(function (s) { var d = el('div'); d.appendChild(el('span', 'muted small', s[0])); d.appendChild(el('b', '', s[1])); stats.appendChild(d); });
     body.appendChild(stats);
 
@@ -463,7 +465,7 @@
       tr.appendChild(el('td', '', showDate(b.dt)));
       tr.appendChild(el('td', '', showDate(b.du)));
       var odc = el('td', 'num');
-      if (b.overdue) { var ob = el('span', 'badge ' + (b.red ? 'red' : 'amber'), b.n + ' d'); odc.appendChild(ob); } else odc.textContent = '–';
+      if (b.bal > 0) { odc.appendChild(el('span', 'badge ' + (b.red ? 'red' : b.overdue ? 'amber' : ''), b.n + ' d')); } else odc.textContent = '–';
       tr.appendChild(odc);
       tr.appendChild(el('td', 'num' + (b.bal < 0 ? ' neg' : ''), money(b.bal)));
       var rc = el('td'), last = S.latest.byKey[b.key];
