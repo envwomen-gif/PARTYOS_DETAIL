@@ -23,7 +23,7 @@
   /* ---------- state ---------- */
   var S = {
     rows: [], remarks: [], configured: true, fetchedAt: 0,
-    mode: 'work', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
+    mode: 'work', card: '', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
     overdueOnly: true, followOnly: false,
     sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
     wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
@@ -163,9 +163,12 @@
       return (!S.agent || (r.ag || '(No agent)') === S.agent) &&
         (!S.state || r.st === S.state) && (!S.city || r.ci === S.city);
     });
-    S.baseRows = rows;                                   // before the age filter (the age chart uses these)
-    if (S.bucket) rows = rows.filter(function (r) { return r.bucket === S.bucket; });
-    S.scopeRows = rows;                                  // KPI cards, charts and list use these
+    var byAge = function (r) { return !S.bucket || r.bucket === S.bucket; };
+    var byCard = CARD_TESTS[S.card] || function () { return true; };
+    S.baseRows = rows.filter(byCard);                              // age chart: card filter only
+    S.kpiRows = rows.filter(byAge);                                // KPI cards: age filter only
+    rows = rows.filter(function (r) { return byAge(r) && byCard(r); });
+    S.scopeRows = rows;                                            // other charts and the list
     var latest = latestRemarks();
     S.latest = latest;
 
@@ -211,7 +214,7 @@
 
   /* ---------- render: KPIs and charts ---------- */
   function renderKpis() {
-    var rows = S.scopeRows;
+    var rows = S.kpiRows;
     var od = 0, odBills = 0, notDue = 0, credit = 0, red = 0, parties = {}, oldest = 0, over60 = 0, net = 0;
     rows.forEach(function (r) {
       net += r.bal;
@@ -223,19 +226,23 @@
     Object.keys(S.latest.byParty).forEach(function (k) { if (followDue(S.latest.byParty[k]) && rows.some(function (r) { return r.a.toUpperCase() === k && r.overdue; })) follow++; });
 
     var cards = [
-      { c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Overdue + not yet due, before credits' },
-      { c: 'red', l: 'Overdue', v: compact(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
-      { c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
-      { c: '', l: 'Not yet due', v: compact(notDue), s: 'Bills with a future due date' },
-      { c: 'red', l: 'Over 60 days', v: compact(over60), s: 'Overdue bills with Days above 60' },
-      { c: 'red', l: 'Critical (red rule)', v: compact(red), s: 'Same rule as the Overdue Report' },
-      { c: 'green', l: 'Credits on account', v: compact(credit), s: 'Credit notes and unadjusted receipts' },
-      { c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest bill: ' + oldest + ' days' : 'No overdue bills' }
+      { id: 'total', c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Overdue + not yet due, before credits' },
+      { id: 'overdue', c: 'red', l: 'Overdue', v: compact(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
+      { id: 'net', c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
+      { id: 'notdue', c: '', l: 'Not yet due', v: compact(notDue), s: 'Bills with a future due date' },
+      { id: 'over60', c: 'red', l: 'Over 60 days', v: compact(over60), s: 'Overdue bills with Days above 60' },
+      { id: 'red', c: 'red', l: 'Critical (red rule)', v: compact(red), s: 'Same rule as the Overdue Report' },
+      { id: 'credit', c: 'green', l: 'Credits on account', v: compact(credit), s: 'Credit notes and unadjusted receipts' },
+      { id: 'follow', c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest bill: ' + oldest + ' days' : 'No overdue bills' }
     ];
     var box = $('kpis');
     box.textContent = '';
     cards.forEach(function (c) {
-      var k = el('div', 'kpi ' + c.c);
+      var on = c.id === 'follow' ? S.followOnly : (c.id === 'total' || c.id === 'net') ? false : S.card === c.id;
+      var k = el('button', 'kpi clickable ' + c.c + (on ? ' on' : ''));
+      k.type = 'button'; k.setAttribute('aria-pressed', on ? 'true' : 'false');
+      k.title = on ? 'Click to remove this filter' : c.id === 'total' || c.id === 'net' ? 'Click to show all' : 'Click to show only these';
+      k.addEventListener('click', function () { clickCard(c.id, on); });
       k.appendChild(el('div', 'label', c.l));
       k.appendChild(el('div', 'value', c.v));
       k.appendChild(el('div', 'sub', c.s));
@@ -269,7 +276,7 @@
     var ageSum = {}, agent = {}, party = {};
     BUCKETS.forEach(function (b) { ageSum[b.id] = 0; });
     S.baseRows.forEach(function (r) { if (r.bal > 0) ageSum[r.bucket] = (ageSum[r.bucket] || 0) + r.bal; });
-    var notDueView = S.bucket === 'notdue';          // with "Not yet due" selected, the charts count the not-due bills
+    var notDueView = S.bucket === 'notdue' || S.card === 'notdue';          // with "Not yet due" selected, the charts count the not-due bills
     $('titleParty').textContent = 'Top 10 parties by ' + (notDueView ? 'not-due amount' : 'overdue');
     $('titleAgent').textContent = (notDueView ? 'Not due' : 'Overdue') + ' by agent';
     rows.forEach(function (r) {
@@ -819,19 +826,43 @@
     b.hidden = !text; b.textContent = text || ''; b.className = 'banner' + (isError ? ' error' : '');
   }
 
+  var CARD_LABELS = { overdue: 'Overdue bills', notdue: 'Not yet due', over60: 'Over 60 days', red: 'Critical (red rule)', credit: 'Credits on account' };
+  var CARD_TESTS = {
+    overdue: function (r) { return r.overdue; },
+    notdue: function (r) { return r.bal > 0 && !r.overdue; },
+    over60: function (r) { return r.overdue && r.n > 60; },
+    red: function (r) { return r.overdue && r.red; },
+    credit: function (r) { return r.credit; }
+  };
+
+  /** Some filters need bills that are not overdue. Then "Overdue only" is off, and it comes back after. */
+  function syncOverdueOnly() {
+    var needAll = S.bucket === 'notdue' || S.card === 'notdue' || S.card === 'credit';
+    if (needAll && S.savedOverdueOnly == null) { S.savedOverdueOnly = S.overdueOnly; S.overdueOnly = false; }
+    else if (!needAll && S.savedOverdueOnly != null) { S.overdueOnly = S.savedOverdueOnly; S.savedOverdueOnly = null; }
+    $('fOverdue').checked = S.overdueOnly;
+  }
+
+  function clickCard(id, wasOn) {
+    S.page = 0;
+    if (id === 'follow') { S.followOnly = !wasOn; $('fFollow').checked = S.followOnly; }
+    else if (id === 'total' || id === 'net') { S.card = ''; }
+    else S.card = wasOn ? '' : id;
+    syncOverdueOnly();
+    update();
+  }
+
   /** Age filter. It changes the KPI cards, the charts and the party list together. */
   function setBucket(id) {
-    // "Not yet due" has no overdue amount, so the "Overdue only" filter must be off for it.
-    if (id === 'notdue' && S.bucket !== 'notdue') { S.savedOverdueOnly = S.overdueOnly; S.overdueOnly = false; }
-    else if (S.bucket === 'notdue' && id !== 'notdue' && S.savedOverdueOnly != null) { S.overdueOnly = S.savedOverdueOnly; S.savedOverdueOnly = null; }
     S.bucket = id; S.page = 0;
-    $('fOverdue').checked = S.overdueOnly;
+    syncOverdueOnly();
     update();
   }
 
   function renderScope() {
     var box = $('scope'), parts = [];
     if (S.bucket) parts.push('Age: ' + BUCKETS.filter(function (b) { return b.id === S.bucket; })[0].label);
+    if (S.card) parts.push('Card: ' + CARD_LABELS[S.card]);
     if (S.agent) parts.push('Agent: ' + S.agent);
     if (S.state) parts.push('State: ' + S.state);
     if (S.city) parts.push('City: ' + S.city);
@@ -841,8 +872,8 @@
     box.appendChild(el('span', '', 'Showing only → ' + parts.join(' · ')));
     var b = el('button', 'btn mini', 'Show all'); b.type = 'button';
     b.addEventListener('click', function () {
-      S.bucket = ''; S.agent = ''; S.state = ''; S.city = ''; S.page = 0;
-      if (S.savedOverdueOnly != null) { S.overdueOnly = S.savedOverdueOnly; S.savedOverdueOnly = null; $('fOverdue').checked = S.overdueOnly; }
+      S.bucket = ''; S.card = ''; S.agent = ''; S.state = ''; S.city = ''; S.page = 0;
+      syncOverdueOnly();
       fillFilters(); update();
     });
     box.appendChild(b);
@@ -902,7 +933,7 @@
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('fFollow').addEventListener('change', function () { S.followOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('clear').addEventListener('click', function () {
-      S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.savedOverdueOnly = null; S.overdueOnly = true; S.followOnly = false; S.page = 0;
+      S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null; S.overdueOnly = true; S.followOnly = false; S.page = 0;
       $('q').value = ''; $('fOverdue').checked = true; $('fFollow').checked = false; fillFilters(); update();
     });
     $('export').addEventListener('click', exportCsv);
