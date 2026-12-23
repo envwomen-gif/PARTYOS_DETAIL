@@ -395,7 +395,7 @@
       tr.appendChild(el('td', 'num', p.overdue > 0 ? money(p.overdue) : '–'));
       tr.appendChild(el('td', 'num hide-sm' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
       var bc = el('td', 'num hide-sm', p.odCount + ' of ' + p.open); bc.title = p.odCount + ' overdue bills of ' + p.open + ' open bills'; tr.appendChild(bc);
-      tr.appendChild(el('td', 'num', p.open ? p.maxOd + ' d' : '–'));
+      tr.appendChild(el('td', 'num' + (p.red ? ' red-text' : ''), p.open ? p.maxOd + ' d' : '–'));
       tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
       tr.appendChild(el('td', 'hide-sm', p.city));
       tr.appendChild(el('td', 'num hide-sm', String(partyNumbers(p).length || '–')));
@@ -475,7 +475,7 @@
     // Stats
     var stats = el('div', 'stats');
     [['Overdue', money(p.overdue)], ['Net balance', money(p.bal)], ['Overdue bills', p.odCount + ' of ' + p.open + ' open'], ['Oldest (Days)', p.open ? p.maxOd + ' days' : '–']]
-      .forEach(function (s) { var d = el('div'); d.appendChild(el('span', 'muted small', s[0])); d.appendChild(el('b', '', s[1])); stats.appendChild(d); });
+      .forEach(function (s) { var d = el('div'); d.appendChild(el('span', 'muted small', s[0])); d.appendChild(el('b', s[0] === 'Oldest (Days)' && p.red ? 'red-text' : '', s[1])); stats.appendChild(d); });
     body.appendChild(stats);
 
     // Remark form (first, so it is easy to find)
@@ -514,7 +514,9 @@
     ftr.appendChild(el('td', '', ''));
     tf.appendChild(ftr); t.appendChild(tf);
     wrap.appendChild(t);
-    body.appendChild(el('h3', '', 'Bills (' + bills.length + ')')); body.appendChild(wrap);
+    body.appendChild(el('h3', '', 'Bills (' + bills.length + ')'));
+    body.appendChild(el('p', 'muted small', 'Red days: bill with TD or DIS in Doc/Ref and 30+ days, or any other bill with 60+ days.'));
+    body.appendChild(wrap);
 
     // Timeline
     var mine = S.remarks.filter(function (r) { return r.account.trim().toUpperCase() === p.k; }).reverse();

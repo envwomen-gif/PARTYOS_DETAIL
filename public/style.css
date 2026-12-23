@@ -202,3 +202,5 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
   .side { display: none; position: static; max-height: none; }
   .side.open { display: grid; }
 }
+
+.red-text { color: var(--red); font-weight: 600; }
