@@ -235,7 +235,9 @@
       }
       return true;
     });
-    parties.forEach(function (p) { p.remark = latest.byParty[p.k] || null; });
+    var accLatest = {};
+    S.acc.forEach(function (r) { accLatest[r.account.trim().toUpperCase()] = r; });            // sorted oldest first, the last one wins
+    parties.forEach(function (p) { p.remark = latest.byParty[p.k] || null; p.accRemark = accLatest[p.k] || null; });
     sortParties(parties);
     // Action queue: parties with a remark today go to the bottom. The sort order stays the same inside each group.
     if (S.mode === 'work') {
@@ -255,7 +257,8 @@
     agent: function (p) { return (p.agent || '').toLowerCase(); },
     city: function (p) { return (p.city || '').toLowerCase(); },
     wa: function (p) { return partyNumbers(p).length; },
-    follow: function (p) { return p.remark && p.remark.followup ? p.remark.followup : '9999'; }
+    follow: function (p) { return p.remark && p.remark.followup ? p.remark.followup : '9999'; },
+    accrem: function (p) { return p.accRemark ? p.accRemark.time : ''; }
   };
   function sortParties(list) {
     var f = SORT[S.sort.key] || SORT.overdue, d = S.sort.dir;
@@ -360,7 +363,7 @@
   var COLS = [
     { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
     { k: 'oldest', l: 'Overdue days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
-    { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Latest remark' }
+    { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Sales latest remark' }, { k: 'accrem', l: 'Accounts latest remark' }
   ];
 
   function renderHead() {
@@ -442,12 +445,23 @@
         }
         rc.appendChild(line);
         rc.appendChild(el('div', 'remark-cell', p.remark.remark));
+        if (p.remark.by) rc.appendChild(el('div', 'muted small', p.remark.by + ' · ' + p.remark.time.slice(0, 10)));
       } else {
         rc.appendChild(el('span', 'muted small', 'No remark'));
       }
-      var waiting = requestsOf(p.k).filter(function (x) { return x.waiting; }).map(function (x) { return x.assign; });
-      if (waiting.length) { var wb = el('div'); wb.appendChild(el('span', 'badge amber', 'Waiting for accounts: ' + waiting.filter(function (n, i) { return waiting.indexOf(n) === i; }).join(', '))); rc.appendChild(wb); }
       tr.appendChild(rc);
+      var ac = el('td');
+      if (p.accRemark) {
+        var al = el('div'); al.appendChild(remarkBadge(p.accRemark));
+        if (p.accRemark.followup) { var af = el('span', 'badge ' + (followDue(p.accRemark) ? 'red' : ''), 'Follow-up ' + showDate(p.accRemark.followup)); af.style.marginLeft = '6px'; al.appendChild(af); }
+        ac.appendChild(al); ac.appendChild(el('div', 'remark-cell', p.accRemark.remark));
+        ac.appendChild(el('div', 'muted small', p.accRemark.by + ' · ' + p.accRemark.time.slice(0, 10)));
+      } else {
+        ac.appendChild(el('span', 'muted small', 'No remark'));
+      }
+      var waiting = requestsOf(p.k).filter(function (x) { return x.waiting; }).map(function (x) { return x.assign; });
+      if (waiting.length) { var wb = el('div'); wb.appendChild(el('span', 'badge amber', 'Waiting for ' + waiting.filter(function (n, i) { return waiting.indexOf(n) === i; }).join(', '))); ac.appendChild(wb); }
+      tr.appendChild(ac);
       tr.addEventListener('click', function () { openParty(p.k); });
       tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openParty(p.k); } });
       body.appendChild(tr);
@@ -965,11 +979,12 @@
 
   /* ---------- export ---------- */
   function exportCsv() {
-    var head = ['Party', 'Agent', 'City', 'State', 'Overdue', 'Net balance', 'Overdue bills', 'Oldest days (sheet Days column)', 'Latest status', 'Latest remark', 'Follow-up'];
+    var head = ['Party', 'Agent', 'City', 'State', 'Overdue', 'Net balance', 'Overdue bills', 'Oldest days (sheet Days column)', 'Sales latest status', 'Sales latest remark', 'Sales follow-up', 'Accounts latest remark', 'Accounts by'];
     var lines = [head];
     S.parties.forEach(function (p) {
       lines.push([p.name, p.agent, p.city, p.state, Math.round(p.overdue), Math.round(p.bal), p.odCount, p.maxOd,
-        p.remark ? p.remark.status : '', p.remark ? p.remark.remark : '', p.remark ? p.remark.followup : '']);
+        p.remark ? p.remark.status : '', p.remark ? p.remark.remark : '', p.remark ? p.remark.followup : '',
+        p.accRemark ? p.accRemark.remark : '', p.accRemark ? p.accRemark.by : '']);
     });
     var csv = lines.map(function (r) {
       return r.map(function (v) {
