@@ -241,9 +241,13 @@
     sortParties(parties);
     // Action queue: parties with a remark today go to the bottom. The sort order stays the same inside each group.
     if (S.mode === 'work') {
-      var open = [], finished = [];
-      parties.forEach(function (p) { (latest.done[p.k] ? finished : open).push(p); });
-      parties = open.concat(finished);
+      // Accounts person: parties that sales sent to this person come first. After the person adds an accounts remark, they leave the top.
+      var mine = [], open = [], finished = [], me = ACCOUNTS_TEAM.indexOf(S.role) !== -1 ? S.role : '';
+      parties.forEach(function (p) {
+        p.waitMe = !!me && requestsOf(p.k).some(function (x) { return x.waiting && x.assign === me; });
+        (p.waitMe ? mine : latest.done[p.k] ? finished : open).push(p);
+      });
+      parties = mine.concat(open, finished);
     }
     S.parties = parties;
   }
@@ -474,8 +478,9 @@
     var notes = [];
     if (S.agent) notes.push('Agent: ' + S.agent);
     if (S.mode === 'work') {
-      var doneCount = S.parties.filter(function (p) { return S.latest.done[p.k]; }).length;
-      notes.unshift('Action queue: ' + (S.parties.length - doneCount) + ' to do, ' + doneCount + ' done today (done parties move to the bottom)');
+      var waitMe = S.parties.filter(function (p) { return p.waitMe; }).length;
+      var doneCount = S.parties.filter(function (p) { return !p.waitMe && S.latest.done[p.k]; }).length;
+      notes.unshift('Action queue: ' + (waitMe ? waitMe + ' waiting for you (on top), ' : '') + (S.parties.length - doneCount - waitMe) + ' to do, ' + doneCount + ' done today (done parties move to the bottom)');
     }
     $('filterNote').textContent = notes.join(' · ');
     updateSelBar();
