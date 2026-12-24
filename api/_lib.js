@@ -55,6 +55,26 @@ async function fetchTab(tab) {
   return parseCsv(text);
 }
 
+/**
+ * Reads the sales remarks. The tab is "Sales Remarks" (old name: "Remarks").
+ * Google answers with the FIRST tab when a name does not exist, so the header row ("Time") is checked.
+ */
+async function fetchSalesRemarks() {
+  let failure = null;
+
+  for (const tab of ['Sales Remarks', 'Remarks']) {
+    try {
+      const table = await fetchTab(tab);
+      if (!table.length || String((table[0] || [])[0]).trim().toLowerCase() === 'time') return table;
+    } catch (error) {
+      failure = error;
+    }
+  }
+
+  if (failure) throw failure;
+  return [];
+}
+
 function send(res, status, body, cache) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -62,4 +82,4 @@ function send(res, status, body, cache) {
   res.end(JSON.stringify(body));
 }
 
-module.exports = { SHEET_ID, parseCsv, fetchTab, send };
+module.exports = { SHEET_ID, parseCsv, fetchTab, fetchSalesRemarks, send };

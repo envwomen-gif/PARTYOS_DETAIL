@@ -22,10 +22,10 @@
 
   /* ---------- state ---------- */
   var S = {
-    rows: [], remarks: [], configured: true, fetchedAt: 0,
+    rows: [], remarks: [], acc: [], role: localStorage.getItem('partyos.role') || '', configured: true, fetchedAt: 0,
     mode: 'work', card: '', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
     overdueOnly: true, followOnly: false, waOnly: false,
-    f: { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '' },
+    f: { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' },
     sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
     wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
   };
@@ -120,6 +120,28 @@
     return 'notdue';
   }
 
+  /* ---------- roles (the choice is kept in this browser, like a login) ---------- */
+  var ACCOUNTS_TEAM = ['Namita', 'Sanika', 'Anisha'];
+  function roleBy() { return S.role === 'admin' ? 'Admin' : S.role === 'sales' ? 'Trisha' : ACCOUNTS_TEAM.indexOf(S.role) !== -1 ? S.role : ''; }
+  function canSales() { return S.role === 'admin' || S.role === 'sales'; }
+  function canAccounts() { return S.role === 'admin' || ACCOUNTS_TEAM.indexOf(S.role) !== -1; }
+  function sameName(a, b) { return String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase(); }
+  function canChange(r) {
+    if (!S.role) return false;
+    if (S.role === 'admin') return true;
+    return r.kind === 'accounts' ? sameName(r.by, roleBy()) : canSales();
+  }
+  /** Sales remarks that name an accounts person. Waiting = that person has not added an accounts remark for the party since. */
+  function requestsOf(pk) {
+    var out = [];
+    S.remarks.forEach(function (r) {
+      if (!r.assign || r.account.trim().toUpperCase() !== pk) return;
+      var answered = S.acc.some(function (a) { return a.account.trim().toUpperCase() === pk && sameName(a.by, r.assign) && a.time >= r.time; });
+      out.push({ req: r, assign: r.assign, waiting: !answered });
+    });
+    return out;
+  }
+
   function latestRemarks() {
     var byParty = {}, byKey = {}, done = {}, today = todayIso();
     S.remarks.forEach(function (r) {            // sorted oldest first, so the last one wins
@@ -203,6 +225,10 @@
       if (S.f.rstat === '__none' ? lr : (S.f.rstat && !(lr && lr.status === S.f.rstat))) return false;
       if (S.f.ract === 'today' && !latest.done[p.k]) return false;
       if (S.f.ract === 'notoday' && latest.done[p.k]) return false;
+      if (S.f.acc) {
+        var wait = requestsOf(p.k).filter(function (x) { return x.waiting; });
+        if (S.f.acc === 'any' ? !wait.length : !wait.some(function (x) { return x.assign === S.f.acc; })) return false;
+      }
       if (q) {
         var hay = (p.name + ' ' + p.city + ' ' + p.state + ' ' + p.area + ' ' + p.agent).toLowerCase();
         if (hay.indexOf(q) === -1 && !p.bills.some(function (b) { return (b.d + ' ' + b.r).toLowerCase().indexOf(q) !== -1; })) return false;
@@ -419,6 +445,8 @@
       } else {
         rc.appendChild(el('span', 'muted small', 'No remark'));
       }
+      var waiting = requestsOf(p.k).filter(function (x) { return x.waiting; }).map(function (x) { return x.assign; });
+      if (waiting.length) { var wb = el('div'); wb.appendChild(el('span', 'badge amber', 'Waiting for accounts: ' + waiting.filter(function (n, i) { return waiting.indexOf(n) === i; }).join(', '))); rc.appendChild(wb); }
       tr.appendChild(rc);
       tr.addEventListener('click', function () { openParty(p.k); });
       tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openParty(p.k); } });
@@ -486,9 +514,28 @@
       .forEach(function (s) { var d = el('div'); d.appendChild(el('span', 'muted small', s[0])); d.appendChild(el('b', s[0] === 'Oldest (Days)' && p.red ? 'red-text' : '', s[1])); stats.appendChild(d); });
     body.appendChild(stats);
 
-    // Remark form (first, so it is easy to find)
-    body.appendChild(el('h3', '', 'Add remark'));
-    body.appendChild(buildForm(p));
+    // Remark forms: sales on the left, accounts on the right. Each role sees only its own form.
+    var forms = el('div', 'rem-grid');
+    if (!S.role) {
+      forms.appendChild(el('p', 'role-note', 'Choose your role at the top of the page to add a remark.'));
+    } else {
+      if (canSales()) {
+        var cs = el('section', 'rem-col'); cs.appendChild(el('h3', '', 'Add sales remark'));
+        cs.appendChild(buildForm(p, 'sales')); forms.appendChild(cs);
+      }
+      if (canAccounts()) {
+        var ca = el('section', 'rem-col'); ca.appendChild(el('h3', '', 'Add accounts remark'));
+        var mineWait = requestsOf(p.k).filter(function (x) { return x.waiting && (S.role === 'admin' || x.assign === S.role); });
+        mineWait.forEach(function (x) {
+          var n = el('div', 'req'); n.appendChild(el('b', '', 'Sales asks ' + x.assign + ' to check'));
+          n.appendChild(el('span', 'muted small', ' · ' + x.req.time + (x.req.by ? ' · ' + x.req.by : '')));
+          n.appendChild(el('p', '', x.req.remark)); ca.appendChild(n);
+        });
+        ca.appendChild(buildForm(p, 'accounts')); forms.appendChild(ca);
+      }
+      if (forms.children.length === 1) forms.classList.add('one');
+    }
+    body.appendChild(forms);
 
     // Bills
     var bills = p.bills.slice().sort(function (a, b) { return (b.n || 0) - (a.n || 0); });
@@ -526,37 +573,55 @@
     body.appendChild(el('p', 'muted small', 'Red days: bill with TD or DIS in Doc/Ref and 30+ days, or any other bill with 60+ days.'));
     body.appendChild(wrap);
 
-    // Timeline
-    var mine = S.remarks.filter(function (r) { return r.account.trim().toUpperCase() === p.k; }).reverse();
-    body.appendChild(el('h3', '', 'Remark history (' + mine.length + ')'));
-    var tl = el('div', 'timeline');
-    if (!mine.length) tl.appendChild(el('div', 'empty', 'No remarks yet.'));
-    mine.forEach(function (r) {
-      if (S.editId === r.id) { tl.appendChild(buildEditForm(p, r)); return; }
-      var d = el('div', 'tl'), meta = el('div', 'meta');
-      meta.appendChild(remarkBadge(r));
-      meta.appendChild(el('span', '', r.time + (r.by ? ' · ' + r.by : '')));
-      meta.appendChild(el('span', '', r.doc ? 'Bill ' + r.doc : 'Whole account'));
-      if (r.followup) meta.appendChild(el('span', 'badge ' + (followDue(r) ? 'red' : ''), 'Follow-up ' + showDate(r.followup)));
-      if (r.edited) meta.appendChild(el('span', 'muted', 'Edited ' + r.edited));
-      if (r.local) meta.appendChild(el('span', 'badge amber', 'This browser only'));
-      d.appendChild(meta); d.appendChild(el('p', '', r.remark));
-
-      var acts = el('div', 'acts');
-      var eb = el('button', 'btn mini', 'Edit'); eb.type = 'button';
-      eb.addEventListener('click', function () { S.editId = r.id; renderDrawer(p); });
-      var db = el('button', 'btn mini danger', 'Delete'); db.type = 'button';
-      db.addEventListener('click', function () { deleteRemark(p, r, db); });
-      acts.appendChild(eb); acts.appendChild(db); d.appendChild(acts);
-      tl.appendChild(d);
+    // History: sales on the left, accounts on the right.
+    var hist = el('div', 'rem-grid');
+    var key = p.k, onlyMine = function (r) { return r.account.trim().toUpperCase() === key; };
+    var sales = S.remarks.filter(onlyMine).reverse(), accs = S.acc.filter(onlyMine).reverse();
+    var hs = el('section', 'rem-col'); hs.appendChild(el('h3', '', 'Sales remark history (' + sales.length + ')'));
+    hs.appendChild(buildTimeline(p, sales, 'No sales remarks yet.'));
+    var ha = el('section', 'rem-col'); ha.appendChild(el('h3', '', 'Accounts remark history (' + accs.length + ')'));
+    requestsOf(p.k).filter(function (x) { return x.waiting; }).forEach(function (x) {
+      var n = el('div', 'req'); n.appendChild(el('span', 'badge amber', 'Waiting for ' + x.assign));
+      n.appendChild(el('span', 'muted small', ' Sales remark · ' + x.req.time)); n.appendChild(el('p', '', x.req.remark)); ha.appendChild(n);
     });
-    body.appendChild(tl);
+    ha.appendChild(buildTimeline(p, accs, 'No accounts remarks yet.'));
+    hist.appendChild(hs); hist.appendChild(ha); body.appendChild(hist);
 
     // Keep the scroll position when the panel is drawn again (after a save, edit or delete).
     if (keepScroll != null && body.dataset.party === p.k) body.scrollTop = keepScroll;
     body.dataset.party = p.k;
   }
 
+
+  function buildTimeline(p, list, emptyText) {
+    var tl = el('div', 'timeline');
+    if (!list.length) tl.appendChild(el('div', 'empty', emptyText));
+    list.forEach(function (r) {
+      if (S.editId === r.id) { tl.appendChild(buildEditForm(p, r)); return; }
+      var d = el('div', 'tl' + (r.kind === 'accounts' ? ' acc' : '')), meta = el('div', 'meta');
+      meta.appendChild(remarkBadge(r));
+      meta.appendChild(el('span', '', r.time + (r.by ? ' · ' + r.by : '')));
+      meta.appendChild(el('span', '', r.doc ? 'Bill ' + r.doc : 'Whole account'));
+      if (r.followup) meta.appendChild(el('span', 'badge ' + (followDue(r) ? 'red' : ''), 'Follow-up ' + showDate(r.followup)));
+      if (r.assign) {
+        var w = requestsOf(p.k).filter(function (x) { return x.req.id === r.id; })[0];
+        meta.appendChild(el('span', 'badge ' + (w && w.waiting ? 'amber' : 'green'), (w && w.waiting ? 'Waiting for ' : 'Checked by ') + r.assign));
+      }
+      if (r.edited) meta.appendChild(el('span', 'muted', 'Edited ' + r.edited));
+      if (r.local) meta.appendChild(el('span', 'badge amber', 'This browser only'));
+      d.appendChild(meta); d.appendChild(el('p', '', r.remark));
+      if (canChange(r)) {
+        var acts = el('div', 'acts');
+        var eb = el('button', 'btn mini', 'Edit'); eb.type = 'button';
+        eb.addEventListener('click', function () { S.editId = r.id; renderDrawer(p); });
+        var db = el('button', 'btn mini danger', 'Delete'); db.type = 'button';
+        db.addEventListener('click', function () { deleteRemark(p, r, db); });
+        acts.appendChild(eb); acts.appendChild(db); d.appendChild(acts);
+      }
+      tl.appendChild(d);
+    });
+    return tl;
+  }
 
   function buildEditForm(p, r) {
     var f = el('form', 'form tl-edit');
@@ -576,7 +641,7 @@
       e.preventDefault();
       var text = f.querySelector('.eText').value.trim(), msg = f.querySelector('.eMsg'), btn = f.querySelector('button[type=submit]');
       if (!text) { msg.textContent = 'Write a remark first.'; return; }
-      var ch = { status: st.value, followup: f.querySelector('.eDate').value, remark: text, by: localStorage.getItem('partyos.by') || '' };
+      var ch = { status: st.value, followup: f.querySelector('.eDate').value, remark: text, by: roleBy() };
       btn.disabled = true; msg.textContent = 'Saving…';
       changeRemark(r, 'PUT', Object.assign({ id: r.id }, ch)).then(function (item) {
         r.status = ch.status; r.followup = ch.followup; r.remark = text;
@@ -590,14 +655,15 @@
   function deleteRemark(p, r, btn) {
     if (!confirm('Delete this remark?\n\n"' + r.remark.slice(0, 120) + '"')) return;
     btn.disabled = true; btn.textContent = 'Deleting…';
-    changeRemark(r, 'DELETE', { id: r.id, by: localStorage.getItem('partyos.by') || '' }).then(function () {
-      S.remarks = S.remarks.filter(function (x) { return x.id !== r.id; });
+    changeRemark(r, 'DELETE', { id: r.id, by: roleBy() }).then(function () {
+      S.remarks = S.remarks.filter(function (x) { return x.id !== r.id; }); S.acc = S.acc.filter(function (x) { return x.id !== r.id; });
       afterSave(p);
     }).catch(function (err) { btn.disabled = false; btn.textContent = 'Delete'; alert('Not deleted: ' + err.message); });
   }
 
   /** Edit or delete one remark. A browser-only remark changes in this browser only. */
   function changeRemark(r, method, payload) {
+    payload.kind = r.kind === 'accounts' ? 'accounts' : 'sales';
     if (r.local) {
       var list = loadLocal();
       list = method === 'DELETE'
@@ -833,64 +899,66 @@
     return f;
   }
 
-  function buildForm(p) {
+  function buildForm(p, kind) {
+    var acc = kind === 'accounts';
     var f = el('form', 'form');
     f.innerHTML =
       '<div class="row">' +
-      '<label>For<select id="fTarget"><option value="">Whole account</option></select></label>' +
-      '<label>Status<select id="fStatus"></select></label>' +
-      '<label>Follow-up date<input type="date" id="fDate"></label>' +
-      '<label>Your name<input type="text" id="fBy" maxlength="60" autocomplete="name"></label>' +
+      '<label>For<select class="fTarget"><option value="">Whole account</option></select></label>' +
+      '<label>Status<select class="fStatus"></select></label>' +
+      '<label>Follow-up date<input type="date" class="fDate"></label>' +
+      (acc ? '' : '<label>Send to accounts<select class="fAssign"><option value="">No one</option></select></label>') +
       '</div>' +
-      '<label>Remark<textarea id="fText" maxlength="1000" required placeholder="Example: Called Rahul. He will pay Rs. 50,000 on Friday."></textarea></label>' +
-      '<div><button class="btn primary" type="submit" id="fSave">Save remark</button> <span class="muted small" id="fMsg" role="status"></span></div>';
-    var sel = f.querySelector('#fTarget');
+      '<label>Remark<textarea class="fText" maxlength="1000" required placeholder="' + (acc ? 'Example: Checked. Receipt is in the bank. Posted today.' : 'Example: Called Rahul. He will pay Rs. 50,000 on Friday.') + '"></textarea></label>' +
+      '<div><button class="btn primary fSave" type="submit">Save ' + (acc ? 'accounts' : 'sales') + ' remark</button> <span class="muted small fMsg" role="status"></span></div>' +
+      '<div class="muted small">Saved as ' + roleBy() + '.</div>';
+    var sel = f.querySelector('.fTarget');
     p.bills.forEach(function (b) { var o = document.createElement('option'); o.value = b.d; o.textContent = 'Bill ' + b.d; sel.appendChild(o); });
-    var st = f.querySelector('#fStatus');
-    STATUSES.forEach(function (s) { var o = document.createElement('option'); o.textContent = s; st.appendChild(o); });
-    var by = f.querySelector('#fBy'); by.value = localStorage.getItem('partyos.by') || '';
+    var st = f.querySelector('.fStatus');
+    STATUSES.forEach(function (x) { var o = document.createElement('option'); o.textContent = x; st.appendChild(o); });
+    if (!acc) { var as = f.querySelector('.fAssign'); ACCOUNTS_TEAM.forEach(function (n) { var o = document.createElement('option'); o.value = n; o.textContent = n; as.appendChild(o); }); }
     // The follow-up date starts as today (India time). The user can change it or clear it.
-    f.querySelector('#fDate').value = new Date(todayNum() * DAY).toISOString().slice(0, 10);
-    f.addEventListener('submit', function (e) { e.preventDefault(); saveRemark(p, f); });
+    f.querySelector('.fDate').value = new Date(todayNum() * DAY).toISOString().slice(0, 10);
+    f.addEventListener('submit', function (e) { e.preventDefault(); saveRemark(p, f, kind); });
     return f;
   }
 
-  function saveRemark(p, f) {
-    var text = f.querySelector('#fText').value.trim();
-    var msg = f.querySelector('#fMsg'), btn = f.querySelector('#fSave');
+  function saveRemark(p, f, kind) {
+    var text = f.querySelector('.fText').value.trim();
+    var msg = f.querySelector('.fMsg'), btn = f.querySelector('.fSave');
     if (!text) { msg.textContent = 'Write a remark first.'; return; }
-    var by = f.querySelector('#fBy').value.trim();
-    localStorage.setItem('partyos.by', by);
+    if (!roleBy()) { msg.textContent = 'Choose your role at the top of the page first.'; return; }
+    var as = f.querySelector('.fAssign');
     var payload = {
-      account: p.name, doc: f.querySelector('#fTarget').value, status: f.querySelector('#fStatus').value,
-      followup: f.querySelector('#fDate').value, remark: text, by: by
+      kind: kind, account: p.name, doc: f.querySelector('.fTarget').value, status: f.querySelector('.fStatus').value,
+      followup: f.querySelector('.fDate').value, remark: text, by: roleBy(), assign: as ? as.value : ''
     };
     btn.disabled = true; msg.textContent = 'Saving…';
+    var target = function () { return kind === 'accounts' ? S.acc : S.remarks; };
 
     fetch('/api/remarks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
         if (res.j && res.j.ok) {
           var it = res.j.item;
-          S.remarks.push({ time: it.time || istStamp(), id: it.id, key: it.key, account: it.account, doc: it.doc,
-            status: it.status, remark: it.remark, followup: it.followup, by: it.by });
+          target().push({ time: it.time || istStamp(), id: it.id, key: it.key, account: it.account, doc: it.doc, kind: kind,
+            status: it.status, remark: it.remark, followup: it.followup, by: it.by, assign: it.assign || '' });
           afterSave(p);
         } else if (res.j && res.j.configured === false) {
           // Not connected: keep the remark in this browser only.
           var local = loadLocal();
-          var item = { time: istStamp(), id: 'local-' + Date.now(), key: keyOf(payload.account, payload.doc), account: payload.account,
-            doc: payload.doc, status: payload.status, remark: payload.remark, followup: payload.followup, by: payload.by, local: true };
+          var item = { time: istStamp(), id: 'local-' + Date.now(), key: keyOf(payload.account, payload.doc), account: payload.account, kind: kind,
+            doc: payload.doc, status: payload.status, remark: payload.remark, followup: payload.followup, by: payload.by, assign: payload.assign, local: true };
           local.push(item); localStorage.setItem('partyos.local', JSON.stringify(local));
-          S.remarks.push(item); S.remarks.sort(byTime);
+          target().push(item); target().sort(byTime);
           afterSave(p);
-          banner('Remarks are saved only in this browser. Connect the Apps Script web app to save them in the Remarks sheet (README, step 2).', false);
+          banner('Remarks are saved only in this browser. Connect the Apps Script web app to save them in the sheet (README, step 2).', false);
         } else {
           throw new Error((res.j && res.j.error) || 'Save failed.');
         }
       })
       .catch(function (err) { btn.disabled = false; msg.textContent = 'Not saved: ' + err.message; });
   }
-
   function afterSave(p) { compute(); renderKpis(); renderTable(); renderCharts(); refreshAlertList(); var np = findParty(p.k); if (np) renderDrawer(np); }
   function byTime(a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; }
   function loadLocal() { try { return JSON.parse(localStorage.getItem('partyos.local') || '[]'); } catch (e) { return []; } }
@@ -951,12 +1019,12 @@
     $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fFollow').checked = S.followOnly; $('fWa').checked = S.waOnly;
     $('fAge').value = S.bucket;
     $('fDaysMin').value = S.f.dMin; $('fDaysMax').value = S.f.dMax; $('fDueFrom').value = S.f.dueFrom; $('fDueTo').value = S.f.dueTo;
-    $('fMinOd').value = S.f.minOd; $('fRact').value = S.f.ract; $('fRef').value = S.f.ref;
+    $('fMinOd').value = S.f.minOd; $('fRact').value = S.f.ract; $('fAcc').value = S.f.acc; $('fRef').value = S.f.ref;
   }
   function resetFilters() {
     S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null;
     S.overdueOnly = true; S.followOnly = false; S.waOnly = false; S.page = 0;
-    S.f = { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '' };
+    S.f = { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' };
     fillFilters(); syncControls(); update();
   }
 
@@ -1011,6 +1079,7 @@
     if (f.dueFrom || f.dueTo) parts.push('Due: ' + (f.dueFrom || '…') + ' to ' + (f.dueTo || '…'));
     if (f.minOd !== '') parts.push('Overdue ≥ ₹' + f.minOd);
     if (f.rstat) parts.push('Remark: ' + (f.rstat === '__none' ? 'none yet' : f.rstat));
+    if (f.acc) parts.push(f.acc === 'any' ? 'Waiting for accounts' : 'Waiting for ' + f.acc);
     if (f.ract) parts.push(f.ract === 'today' ? 'Remark today' : 'No remark today');
     if (S.waOnly) parts.push('Has WhatsApp number');
     $('fAge').value = S.bucket;
@@ -1055,7 +1124,9 @@
       var server = (res[1].items || []);
       S.configured = res[1].configured !== false;
       var ids = {}; server.forEach(function (r) { ids[r.id] = 1; });
-      S.remarks = server.concat(loadLocal().filter(function (r) { return !ids[r.id]; })).sort(byTime);
+      var loc = loadLocal().filter(function (r) { return !ids[r.id]; });
+      S.remarks = server.map(function (r) { r.kind = 'sales'; return r; }).concat(loc.filter(function (r) { return r.kind !== 'accounts'; })).sort(byTime);
+      S.acc = (res[1].accounts || []).map(function (r) { r.kind = 'accounts'; return r; }).concat(loc.filter(function (r) { return r.kind === 'accounts'; })).sort(byTime);
       if (res[1].failed || res[1].error) banner('Remarks could not be read: ' + (res[1].error || 'check the sheet sharing.'), true);
       else if (!S.configured) banner('Remark saving is not connected to the sheet yet. Remarks stay in this browser only. See README step 2.', false);
       else banner('');
@@ -1101,7 +1172,14 @@
       $(id).addEventListener(ev || 'change', function () { S.f[key] = this.value; S.page = 0; update(); });
     };
     bindF('fDoc', 'doc'); bindF('fRef', 'ref'); bindF('fDaysMin', 'dMin', 'input'); bindF('fDaysMax', 'dMax', 'input');
-    bindF('fDueFrom', 'dueFrom'); bindF('fDueTo', 'dueTo'); bindF('fMinOd', 'minOd', 'input'); bindF('fRstat', 'rstat'); bindF('fRact', 'ract');
+    bindF('fDueFrom', 'dueFrom'); bindF('fDueTo', 'dueTo'); bindF('fMinOd', 'minOd', 'input'); bindF('fRstat', 'rstat'); bindF('fRact', 'ract'); bindF('fAcc', 'acc');
+    var roleSel = $('role'); roleSel.value = S.role; if (roleSel.value !== S.role) S.role = '';
+    roleSel.classList.toggle('unset', !S.role);
+    roleSel.addEventListener('change', function () {
+      S.role = this.value; localStorage.setItem('partyos.role', S.role); this.classList.toggle('unset', !S.role);
+      S.editId = null; var op = S.open && findParty(S.open); if (op) renderDrawer(op);
+      update();
+    });
     $('filtersToggle').addEventListener('click', function () {
       var open = $('side').classList.toggle('open'); this.setAttribute('aria-expanded', open ? 'true' : 'false');
     });

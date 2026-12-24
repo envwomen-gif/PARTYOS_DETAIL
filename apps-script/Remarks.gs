@@ -1,7 +1,7 @@
 /**
  * Remarks.gs
  * Paste this in the Apps Script project of the sheet "Vercel PARTYOS_DETAIL".
- * It saves each remark as a new row in the tab "Remarks".
+ * It saves each sales remark as a new row in the tab "Sales Remarks" and each accounts remark in "Accounts Remarks".
  * It also edits a remark and marks a remark as deleted (the row stays in the sheet).
  *
  * Set-up (once):
@@ -12,25 +12,36 @@
  *     Put the same secret in Vercel as REMARKS_SECRET.
  */
 
-const REMARKS_TAB = 'Remarks';
+const REMARKS_TAB = 'Sales Remarks';              // sales remarks (the old name "Remarks" also works)
+const ACCOUNTS_TAB = 'Accounts Remarks';          // remarks of the accounts team
 const REMARKS_HEADERS = ['Time', 'ID', 'Key', 'Account', 'Doc No', 'Status', 'Remark', 'Follow-up', 'By', 'Edited', 'Deleted'];
+const ASSIGN_HEADER = 'Assigned to';              // column L of the sales tab: the accounts person who must check the remark
 
 function json_(object) {
   return ContentService.createTextOutput(JSON.stringify(object))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function getRemarksSheet_() {
+function getRemarksSheet_(tab) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(REMARKS_TAB);
 
-  if (!sheet) sheet = ss.insertSheet(REMARKS_TAB);
+  // Sales tab: "Sales Remarks". If only the old tab "Remarks" exists, use it.
+  if (!tab || tab === REMARKS_TAB) tab = (!ss.getSheetByName(REMARKS_TAB) && ss.getSheetByName('Remarks')) ? 'Remarks' : REMARKS_TAB;
+
+  const isSales = tab !== ACCOUNTS_TAB;
+  let sheet = ss.getSheetByName(tab);
+
+  if (!sheet) sheet = ss.insertSheet(tab);
 
   // Write the header row when it is missing or old (without Edited / Deleted).
   if (sheet.getLastRow() === 0 || String(sheet.getRange(1, 10).getValue()) !== 'Edited') {
     sheet.getRange(1, 1, 1, REMARKS_HEADERS.length).setValues([REMARKS_HEADERS])
       .setFontWeight('bold').setBackground('#FCE4D6');
     sheet.setFrozenRows(1);
+  }
+
+  if (isSales && String(sheet.getRange(1, 12).getValue()) !== ASSIGN_HEADER) {
+    sheet.getRange(1, 12).setValue(ASSIGN_HEADER).setFontWeight('bold').setBackground('#FCE4D6');
   }
 
   return sheet;
@@ -82,7 +93,7 @@ function doPost(e) {
 
     if (action === 'wa_save') return json_(saveWhatsapp_(body));
 
-    const sheet = getRemarksSheet_();
+    const sheet = getRemarksSheet_(body.kind === 'accounts' ? ACCOUNTS_TAB : REMARKS_TAB);
     const time = nowText_();
     const stamp = time + (body.by ? ' · ' + body.by : '');
 
@@ -99,6 +110,7 @@ function doPost(e) {
 
       // Plain text format: a remark that starts with "=" is never a formula.
       sheet.getRange(row, 1, 1, 9).setNumberFormat('@').setValues(values);
+      if (body.kind !== 'accounts') sheet.getRange(row, 12).setNumberFormat('@').setValue(text_(body.assign));
 
       return json_({ ok: true, time: time });
     }

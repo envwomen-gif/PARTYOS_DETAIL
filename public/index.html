@@ -20,6 +20,14 @@
       <p class="muted" id="updated" role="status" aria-live="polite">Loading data&hellip;</p>
     </div>
     <div class="top-actions">
+      <label class="role-pick"><span class="sr">Your role</span>
+        <select id="role" aria-label="Your role">
+          <option value="">Choose your role</option>
+          <option value="admin">Admin</option>
+          <optgroup label="Sales"><option value="sales">Sales (Trisha)</option></optgroup>
+          <optgroup label="Accounts"><option value="Sanika">Accounts (Sanika)</option><option value="Namita">Accounts (Namita)</option><option value="Anisha">Accounts (Anisha)</option></optgroup>
+        </select>
+      </label>
       <button type="button" class="btn" id="install" hidden>Install app</button>
       <div class="bell-wrap">
         <button type="button" class="btn bell" id="bell" aria-haspopup="true" aria-expanded="false" aria-controls="alerts" title="Parties with red days">
@@ -125,6 +133,14 @@
         <option value="">Any</option>
         <option value="today">Remark added today</option>
         <option value="notoday">No remark today</option>
+      </select>
+      <label class="flabel" for="fAcc">Accounts check</label>
+      <select id="fAcc">
+        <option value="">Any</option>
+        <option value="any">Waiting for accounts (all)</option>
+        <option value="Namita">Waiting for Namita</option>
+        <option value="Sanika">Waiting for Sanika</option>
+        <option value="Anisha">Waiting for Anisha</option>
       </select>
     </div>
   </aside>

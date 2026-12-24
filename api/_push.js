@@ -1,7 +1,7 @@
 'use strict';
 
 const { get, put } = require('@vercel/blob');
-const { fetchTab } = require('./_lib');
+const { fetchSalesRemarks } = require('./_lib');
 const { loadRows } = require('./data');
 
 const STORE_PATH = 'push/state.json';
@@ -82,7 +82,7 @@ function compact(n) {
  */
 async function findParties(now) {
   const today = todayIst(now);
-  const [rows, remarkTable] = await Promise.all([loadRows(), fetchTab('Remarks')]);
+  const [rows, remarkTable] = await Promise.all([loadRows(), fetchSalesRemarks()]);
 
   // Remarks tab: Time | ID | Key | Account | Doc No | Status | Remark | Follow-up | By | Edited | Deleted
   const latest = {}, doneToday = {};

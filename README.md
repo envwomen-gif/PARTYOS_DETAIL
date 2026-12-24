@@ -93,3 +93,10 @@ To turn this on, update the Apps Script once:
 
 1. Copy the new `apps-script/Remarks.gs` into the Apps Script project (replace the old code).
 2. Deploy > Manage deployments > edit the web app > Version: **New version** > Deploy. The web app URL stays the same.
+
+## Sales and accounts remarks
+
+- Tab `Sales Remarks` (old name `Remarks` also works): remarks of the sales team. Column L `Assigned to` holds the accounts person that sales asked to check the party.
+- Tab `Accounts Remarks`: remarks of the accounts team (same columns A-K).
+- The role list at the top of the page (Admin, Sales (Trisha), Accounts (Sanika, Namita, Anisha)) is kept in the browser. It sets the name on each remark and shows the matching form. It is not a secure login.
+- After you change `apps-script/Remarks.gs`, deploy the web app again with **New version** (see the WhatsApp section).
