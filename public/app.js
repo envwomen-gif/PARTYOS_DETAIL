@@ -109,7 +109,10 @@
       r.local = isLocal(r.ag);
       r.key = keyOf(r.a, r.d);
       r.red = r.overdue && ((RED_TOKEN.test(r.r) || RED_TOKEN.test(r.d)) ? r.n >= RED_DAYS_TOKEN : r.n >= RED_DAYS_OTHER);
-      r.bucket = r.overdue ? bucketOf(top[r.a.toUpperCase()]) : (r.bal > 0 ? 'notdue' : '');
+      // One group per party. A party with an overdue bill: all its open bills go to the group of its top Days.
+      // A party with no overdue bill: "Not yet due".
+      var t = top[r.a.toUpperCase()];
+      r.bucket = r.bal > 0 ? (t != null ? bucketOf(t) : 'notdue') : '';
     });
   }
   function bucketOf(days) {
@@ -232,7 +235,9 @@
     var f = SORT[S.sort.key] || SORT.overdue, d = S.sort.dir;
     list.sort(function (a, b) {
       var x = f(a), y = f(b);
-      return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * d;
+      if (x !== y) return (x < y ? -1 : 1) * d;
+      // Same value (for example 0 overdue): the party with the older top Days comes first.
+      return (b.maxOd - a.maxOd) || a.name.localeCompare(b.name);
     });
   }
 
