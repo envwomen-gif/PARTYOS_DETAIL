@@ -333,8 +333,8 @@
   /* ---------- render: table ---------- */
   var COLS = [
     { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
-    { k: 'bills', l: 'Overdue bills', num: 1, sm: 1 }, { k: 'oldest', l: 'Overdue days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
-    { k: 'city', l: 'City', sm: 1 }, { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Latest remark' }
+    { k: 'oldest', l: 'Overdue days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
+    { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Latest remark' }
   ];
 
   function renderHead() {
@@ -404,10 +404,8 @@
       tr.appendChild(td);
       tr.appendChild(el('td', 'num', p.overdue > 0 ? money(p.overdue) : '–'));
       tr.appendChild(el('td', 'num hide-sm' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
-      var bc = el('td', 'num hide-sm', p.odCount + ' of ' + p.open); bc.title = p.odCount + ' overdue bills of ' + p.open + ' open bills'; tr.appendChild(bc);
       tr.appendChild(el('td', 'num' + (p.red ? ' red-text' : ''), p.open ? p.maxOd + ' d' : '–'));
       tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
-      tr.appendChild(el('td', 'hide-sm', p.city));
       tr.appendChild(el('td', 'num hide-sm', String(partyNumbers(p).length || '–')));
       var rc = el('td');
       if (p.remark) {
