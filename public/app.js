@@ -11,8 +11,7 @@
   var DISCOUNT_REF = /^\s*(TD|DTP|DIS)/i;
   var BUCKETS = [
     { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
-    { id: 'b30', label: 'Up to 30 days', min: -Infinity, max: 30, tone: '#8a74c9' },
-    { id: 'b60', label: '31 – 60 days', min: 31, max: 60, tone: '#c9822b' },
+    { id: 'b60', label: 'Up to 60 days', min: -Infinity, max: 60, tone: '#c9822b' },
     { id: 'b90', label: '61 – 90 days', min: 61, max: 90, tone: '#d4572f' },
     { id: 'b180', label: '91 – 180 days', min: 91, max: 180, tone: '#c4262e' },
     { id: 'b360', label: '181 – 360 days', min: 181, max: 360, tone: '#a3151f' },
@@ -96,6 +95,12 @@
   /* ---------- derive ---------- */
   function prepare(rows) {
     S.today = todayNum();
+    // Top days of a party = the Days of its oldest overdue bill. The age groups use this number for the whole party.
+    var top = {};
+    rows.forEach(function (r) {
+      var d = dayNum(r.du);
+      if (r.bal > 0 && d != null && S.today - d > 0) { var k = r.a.toUpperCase(); top[k] = Math.max(top[k] || 0, r.n || 0); }
+    });
     rows.forEach(function (r) {
       var due = dayNum(r.du);
       r.od = due == null ? null : S.today - due;                   // overdue days
@@ -104,7 +109,7 @@
       r.local = isLocal(r.ag);
       r.key = keyOf(r.a, r.d);
       r.red = r.overdue && ((RED_TOKEN.test(r.r) || RED_TOKEN.test(r.d)) ? r.n >= RED_DAYS_TOKEN : r.n >= RED_DAYS_OTHER);
-      r.bucket = r.overdue ? bucketOf(r.n) : (r.bal > 0 ? 'notdue' : '');
+      r.bucket = r.overdue ? bucketOf(top[r.a.toUpperCase()]) : (r.bal > 0 ? 'notdue' : '');
     });
   }
   function bucketOf(days) {
