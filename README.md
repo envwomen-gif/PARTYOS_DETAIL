@@ -100,3 +100,11 @@ To turn this on, update the Apps Script once:
 - Tab `Accounts Remarks`: remarks of the accounts team (same columns A-K).
 - The role list at the top of the page (Admin, Sales (Trisha), Accounts (Sanika, Namita, Anisha)) is kept in the browser. It sets the name on each remark and shows the matching form. It is not a secure login.
 - After you change `apps-script/Remarks.gs`, deploy the web app again with **New version** (see the WhatsApp section).
+
+## Email
+
+- Phone numbers in the party panel come from the Data columns Phone, Mobile and C.Person (S, T, U). Emails come from Email and "MSME No" (V, W). A value in W is used only when it has an "@".
+- **Write reminder email** (party panel) opens a window with a draft. You can edit it, then **Send now**, **Open in Gmail** or **Open in mail app**.
+- Select parties in the list, then **Email selected (N)** sends one email per party, one by one (maximum 100 per run). The window shows a preview and the number of emails left today.
+- Emails are sent from the Google account that owns the Apps Script. Each email is written in the tab `Email Log`. The server only sends to the addresses of that party in the Data tab.
+- Update the Apps Script (`apps-script/Remarks.gs`, version 3) and deploy a **New version**. Google asks once to allow "Send email as you". Check: `/api/remarks?check=1` must show version 3.

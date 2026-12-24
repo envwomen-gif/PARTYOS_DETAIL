@@ -9,7 +9,7 @@ const FIELDS = {
   ref: 'ref. no.', due: 'due dt', days: 'days', total: 'total amt',
   adjusted: 'adjusted amt', balance: 'bal. amt', agent: 'agent',
   add1: 'add1', add2: 'add2', area: 'area', city: 'city', state: 'state',
-  phone: 'phone', mobile: 'mobile', person: 'c.person', email: 'email'
+  phone: 'phone', mobile: 'mobile', person: 'c.person', email: 'email', email2: 'msme no'
 };
 
 const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
@@ -81,7 +81,9 @@ async function loadRows() {
         ph: get(r, 'phone'),
         mo: get(r, 'mobile'),
         cp: get(r, 'person'),
-        em: get(r, 'email')
+        em: get(r, 'email'),
+        // Column W is named "MSME No" but it can hold a second email. Only a value with "@" is used.
+        em2: /@/.test(get(r, 'email2')) ? get(r, 'email2') : ''
       });
     });
 

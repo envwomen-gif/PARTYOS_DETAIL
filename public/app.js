@@ -77,19 +77,33 @@
   }
   function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
   function keyOf(account, doc) { return String(account).trim().toUpperCase() + '||' + String(doc || '').trim().toUpperCase(); }
-  function phones(party) {
+  /** Numbers from the Phone, Mobile and C.Person columns (S, T, U). Each item has the digits and a label (the text next to the number). */
+  function phoneItems(party) {
     var out = [];
-    [party.mo, party.ph].forEach(function (text) {
-      String(text || '').split(/[,;/]/).forEach(function (part) {
+    [party.ph, party.mo, party.cp].forEach(function (text) {
+      String(text || '').split(/[,;]|\s\/\s/).forEach(function (part) {
         var m = part.match(/\d[\d\s-]{8,}\d/);
         if (!m) return;
         var d = m[0].replace(/\D/g, '').replace(/^0+/, '');
         if (d.length === 10) d = '91' + d;
-        if (d.length >= 11 && d.length <= 15 && out.indexOf(d) === -1) out.push(d);
+        if (d.length < 11 || d.length > 15 || out.some(function (x) { return x.d === d; })) return;
+        out.push({ d: d, label: part.replace(m[0], ' ').replace(/\s+/g, ' ').replace(/^[\s:.\-]+|[\s:.\-]+$/g, '') });
       });
     });
     return out;
   }
+  function phones(party) { return phoneItems(party).map(function (x) { return x.d; }); }
+
+  var EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+  /** Email addresses from the Email and MSME No columns (V, W). */
+  function partyEmails(p) {
+    var out = [];
+    [p.em, p.em2].forEach(function (text) {
+      String(text || '').split(/[,;\s]+/).forEach(function (e) { e = e.toLowerCase(); if (EMAIL_RE.test(e) && out.indexOf(e) === -1) out.push(e); });
+    });
+    return out;
+  }
+  function canMail(p) { return p.overdue > 0 && partyEmails(p).length > 0; }
   function isLocal(agent) { return String(agent || '').trim().toUpperCase() === LOCAL_AGENT; }
 
   /* ---------- derive ---------- */
@@ -173,7 +187,7 @@
       var p = map[k];
       if (!p) {
         p = map[k] = { name: r.a, k: k, bills: [], bal: 0, overdue: 0, credit: 0, count: 0, odCount: 0, open: 0,
-          maxOd: 0, agent: '', city: '', state: '', area: '', mo: '', ph: '', cp: '', em: '', ad: '', red: false };
+          maxOd: 0, agent: '', city: '', state: '', area: '', mo: '', ph: '', cp: '', em: '', em2: '', ad: '', red: false };
         list.push(p);
       }
       p.bills.push(r);
@@ -183,7 +197,7 @@
       if (r.overdue) { p.overdue += r.bal; p.odCount++; if (r.red) p.red = true; }
       if (r.credit) p.credit += r.bal;
       p.count++;
-      ['ag:agent', 'ci:city', 'st:state', 'ar:area', 'mo:mo', 'ph:ph', 'cp:cp', 'em:em', 'ad:ad'].forEach(function (pair) {
+      ['ag:agent', 'ci:city', 'st:state', 'ar:area', 'mo:mo', 'ph:ph', 'cp:cp', 'em:em', 'em2:em2', 'ad:ad'].forEach(function (pair) {
         var s = pair.split(':');
         if (!p[s[1]] && r[s[0]]) p[s[1]] = r[s[0]];
       });
@@ -381,7 +395,7 @@
     var thSel = el('th'), all = document.createElement('input');
     all.type = 'checkbox'; all.id = 'selAll'; all.title = 'Select all parties in this list that have an overdue amount and a WhatsApp number';
     all.setAttribute('aria-label', 'Select all parties in the list');
-    var eligible = S.parties.filter(canRemind);
+    var eligible = S.parties.filter(canContact);
     var picked = eligible.filter(function (p) { return S.sel[p.k]; }).length;
     all.checked = eligible.length > 0 && picked === eligible.length;
     all.indeterminate = picked > 0 && picked < eligible.length;
@@ -431,7 +445,7 @@
       tr.tabIndex = 0;
       tr.title = 'Open ' + p.name;
       var tdSel = el('td'), box = document.createElement('input');
-      box.type = 'checkbox'; box.checked = !!S.sel[p.k]; box.disabled = !canRemind(p);
+      box.type = 'checkbox'; box.checked = !!S.sel[p.k]; box.disabled = !canContact(p);
       box.title = box.disabled ? (p.overdue > 0 ? 'No WhatsApp number' : 'No overdue amount') : 'Select for WhatsApp';
       box.setAttribute('aria-label', 'Select ' + p.name);
       box.addEventListener('click', function (e) { e.stopPropagation(); });
@@ -492,7 +506,7 @@
     updateSelBar();
   }
 
-  function renderHeadOnly() { var all = $('selAll'); if (!all) return; var el2 = S.parties.filter(canRemind); var n = el2.filter(function (p) { return S.sel[p.k]; }).length; all.checked = el2.length > 0 && n === el2.length; all.indeterminate = n > 0 && n < el2.length; }
+  function renderHeadOnly() { var all = $('selAll'); if (!all) return; var el2 = S.parties.filter(canContact); var n = el2.filter(function (p) { return S.sel[p.k]; }).length; all.checked = el2.length > 0 && n === el2.length; all.indeterminate = n > 0 && n < el2.length; }
 
   /* ---------- drawer ---------- */
   var lastFocus = null;
@@ -521,15 +535,14 @@
     $('dSub').textContent = [p.area, p.city, p.state].filter(Boolean).join(', ') + (p.agent ? ' · Agent: ' + p.agent : '');
     var body = $('dBody'), keepScroll = body.scrollTop; body.textContent = '';
 
-    // Contacts
+    // Contacts: row 1 = phone numbers (columns S, T, U), row 2 = emails (columns V, W)
     var contact = el('div', 'contact');
-    phones(p).slice(0, 2).forEach(function (d) {
-      var tel = el('a', '', 'Call +' + d); tel.href = 'tel:+' + d; contact.appendChild(tel);
+    phoneItems(p).slice(0, 4).forEach(function (x) {
+      var tel = el('a', '', 'Call +' + x.d + (x.label ? ' · ' + x.label : '')); tel.href = 'tel:+' + x.d; contact.appendChild(tel);
     });
-    if (p.em) { var m = el('a', '', p.em.split(/[,;\s]+/)[0]); m.href = 'mailto:' + p.em.split(/[,;\s]+/)[0]; contact.appendChild(m); }
-    if (p.cp) contact.appendChild(el('span', 'muted small', 'Contact: ' + p.cp));
-    if (!contact.childNodes.length) contact.appendChild(el('span', 'muted small', 'No contact details in the sheet.'));
+    if (!contact.childNodes.length) contact.appendChild(el('span', 'muted small', 'No phone number in the sheet.'));
     body.appendChild(contact);
+    body.appendChild(buildMailRow(p));
     body.appendChild(buildWaRow(p));
     if (p.ad) body.appendChild(el('p', 'muted small', p.ad));
 
@@ -758,6 +771,7 @@
     try { sessionStorage.setItem('partyos.waLocal', JSON.stringify(m)); } catch (e) { /* private mode */ }
   }
   function canRemind(p) { return p.overdue > 0 && partyNumbers(p).length > 0; }
+  function canContact(p) { return canRemind(p) || canMail(p); }
   function waLink(phone, text) {
     return 'https://web.whatsapp.com/send?phone=' + phone + '&autosend=1&text=' + encodeURIComponent(text);
   }
@@ -817,16 +831,22 @@
   function selectedParties() {
     return S.parties.filter(function (p) { return S.sel[p.k] && canRemind(p); });
   }
+  function selectedAny() { return S.parties.filter(function (p) { return S.sel[p.k] && canContact(p); }); }
+  function selectedMail() { return S.parties.filter(function (p) { return S.sel[p.k] && canMail(p); }); }
   function updateSelBar() {
-    var parties = selectedParties();
+    var all = selectedAny(), parties = selectedParties(), mailParties = selectedMail();
     var numbers = parties.reduce(function (t, p) { return t + partyNumbers(p).length; }, 0);
+    var mails = mailParties.reduce(function (t, p) { return t + partyEmails(p).length; }, 0);
     var bar = $('selbar');
-    bar.hidden = parties.length === 0;
-    if (!parties.length) return;
-    $('selCount').textContent = plural(parties.length, 'party').replace('partys', 'parties') + ' selected · ' + plural(numbers, 'number');
-    $('selHint').textContent = numbers > MAX_BATCH ? 'Maximum ' + MAX_BATCH + ' messages per run. The first ' + MAX_BATCH + ' are sent. Run again for the rest.' :
-      (S.ext ? 'Sent one by one with a pause between messages.' : S.extChecked ? 'Extension not found. Install version 2.3 to send in bulk.' : 'Checking the extension…');
+    bar.hidden = all.length === 0;
+    if (!all.length) return;
+    $('selCount').textContent = plural(all.length, 'party').replace('partys', 'parties') + ' selected · ' + plural(numbers, 'number') + ' · ' + plural(mails, 'email');
+    $('selHint').textContent = numbers > MAX_BATCH ? 'WhatsApp: maximum ' + MAX_BATCH + ' messages per run. The first ' + MAX_BATCH + ' are sent. Run again for the rest.' :
+      (S.ext ? 'WhatsApp is sent one by one with a pause between messages.' : S.extChecked ? 'WhatsApp extension not found. Install version 2.3 to send in bulk.' : 'Checking the WhatsApp extension…');
+    $('selSend').hidden = !parties.length;
     $('selSend').textContent = 'WhatsApp selected (' + Math.min(numbers, MAX_BATCH) + ')';
+    $('selMail').hidden = !mailParties.length;
+    $('selMail').textContent = 'Email selected (' + mailParties.length + ')';
   }
 
   function buildWaRow(p) {
@@ -922,6 +942,131 @@
         .catch(function (err) { save.disabled = false; msg.textContent = 'Not saved: ' + err.message; });
     });
     return f;
+  }
+
+  /* ---------- email ---------- */
+  var MAX_MAIL = 100;                    // one run; the Google account also has a daily limit
+
+  /** The email draft of a party. The same facts as the WhatsApp message: oldest bill first, at most 15 bills. */
+  function emailDraft(part, extra) {
+    var p = findParty(part.k) || part;
+    var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.n - a.n; });
+    var shown = bills.slice(0, 15), hidden = bills.slice(15);
+    var total = bills.reduce(function (t, b) { return t + b.bal; }, 0);
+    var lines = ['Dear Sir / Madam,', '', 'This is a reminder about overdue payments on the account of ' + p.name + '.', '', 'Overdue bills (' + bills.length + '):'];
+    shown.forEach(function (b, i) {
+      lines.push((i + 1) + '. Bill ' + b.d + ' | Date ' + showDate(b.dt) + ' | Due ' + showDate(b.du) + ' | ' + b.n + ' days | Rs. ' + inr2.format(b.bal));
+    });
+    if (hidden.length) lines.push('...and ' + hidden.length + ' more bill(s): Rs. ' + inr2.format(hidden.reduce(function (t, b) { return t + b.bal; }, 0)));
+    lines.push('', 'Total overdue: Rs. ' + inr2.format(total), '(as on ' + showDate(todayIso()) + ')', '');
+    if (p.red) lines.push('Some of these bills are long overdue. Please treat this as urgent. We may hold further supply if we do not receive the payment.', '');
+    if (extra) lines.push(extra, '');
+    lines.push('Please pay at the earliest and send us the payment details (UTR / cheque no.).',
+      'If you already paid, please ignore this email and send us the details, so we can update your account.', '', 'Thank you,', SIGNATURE);
+    return { subject: 'Payment reminder: ' + p.name + ' - overdue Rs. ' + inr2.format(total), body: lines.join('\n') };
+  }
+
+  /** Panel row: the email addresses of the party (columns V and W) and the button that opens the email window. */
+  function buildMailRow(p) {
+    var row = el('div', 'contact mail-row'), list = partyEmails(p);
+    row.appendChild(el('span', 'wa-title', 'Email'));
+    if (!list.length) { row.appendChild(el('span', 'muted small', 'No email address in the sheet.')); return row; }
+    list.slice(0, 4).forEach(function (e) { var a = el('a', '', e); a.href = 'mailto:' + e; row.appendChild(a); });
+    var btn = el('button', 'btn small mail-btn', p.overdue > 0 ? 'Write reminder email' : 'Write email'); btn.type = 'button';
+    btn.addEventListener('click', function () { openMailDialog([p]); });
+    row.appendChild(btn);
+    return row;
+  }
+
+  function mailLinks(to, d) {
+    var q = 'to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(d.subject) + '&body=' + encodeURIComponent(d.body);
+    return { gmail: 'https://mail.google.com/mail/?view=cm&fs=1&' + q, app: 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(d.subject) + '&body=' + encodeURIComponent(d.body) };
+  }
+
+  /** One window for one party (edit and send) or many parties (preview, send one by one). */
+  function openMailDialog(list) {
+    if (!list.length) return;
+    var bulk = list.length > 1, dlg = $('mailDlg'), box = $('mailBox'), stop = false, running = false, remaining = null;
+    box.textContent = '';
+    box.appendChild(el('h2', '', bulk ? 'Email ' + plural(list.length, 'party').replace('partys', 'parties') : 'Email: ' + list[0].name));
+    var info = el('p', 'muted small'); box.appendChild(info);
+    var f = el('form', 'mail-form'); box.appendChild(f);
+    var to, subject, text, extra;
+
+    function field(label, node) { var l = el('label', '', label); l.appendChild(node); f.appendChild(l); return node; }
+    if (!bulk) {
+      var d0 = emailDraft(list[0]);
+      to = field('To', el('input')); to.type = 'text'; to.value = partyEmails(list[0]).join(', ');
+      subject = field('Subject', el('input')); subject.type = 'text'; subject.maxLength = 200; subject.value = d0.subject;
+      text = field('Message', el('textarea')); text.rows = 16; text.maxLength = 8000; text.value = d0.body;
+    } else {
+      extra = field('Extra line for every email (optional)', el('textarea')); extra.rows = 2; extra.maxLength = 500;
+      extra.placeholder = 'Example: Please contact us if you need a statement.';
+      var prev = field('Preview: first party', el('textarea')); prev.rows = 12; prev.readOnly = true;
+      var showPrev = function () { var d = emailDraft(list[0], extra.value.trim()); prev.value = 'To: ' + partyEmails(list[0]).join(', ') + '\nSubject: ' + d.subject + '\n\n' + d.body; };
+      extra.addEventListener('input', showPrev); showPrev();
+    }
+
+    var status = el('div', 'mail-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); f.appendChild(status);
+    var acts = el('div', 'mail-actions'); f.appendChild(acts);
+    var send = el('button', 'btn primary', bulk ? 'Send ' + Math.min(list.length, MAX_MAIL) + ' emails' : 'Send now'); send.type = 'submit';
+    var cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button';
+    acts.appendChild(send);
+    if (!bulk) {
+      var g = el('a', 'btn', 'Open in Gmail'); g.target = '_blank'; g.rel = 'noopener noreferrer';
+      var m = el('a', 'btn', 'Open in mail app');
+      var refresh = function () { var l = mailLinks(to.value.trim(), { subject: subject.value, body: text.value }); g.href = l.gmail; m.href = l.app; };
+      [to, subject, text].forEach(function (n) { n.addEventListener('input', refresh); }); refresh();
+      acts.appendChild(g); acts.appendChild(m);
+    }
+    acts.appendChild(cancel);
+    var fail = el('ul', 'mail-fail'); f.appendChild(fail);
+
+    function finish() { dlg.close(); }
+    cancel.addEventListener('click', function () { if (running) { stop = true; status.textContent = 'Stopping after the current email…'; } else finish(); });
+    dlg.onclose = function () { stop = true; };
+
+    // Quota: how many emails the Google account can still send today.
+    info.textContent = 'Checking the mail limit…'; send.disabled = true;
+    var okRole = !!roleBy();
+    fetch('/api/email').then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) throw new Error(j.error || 'Email sending is not ready.');
+      remaining = j.remaining;
+      info.textContent = 'Sent from the company Google account. Emails left today: ' + remaining + '.' + (bulk && list.length > Math.min(MAX_MAIL, remaining) ? ' Only the first ' + Math.min(MAX_MAIL, remaining) + ' are sent in this run.' : '');
+      send.disabled = !okRole || remaining < 1;
+      if (!okRole) status.textContent = 'Choose your role at the top of the page first.';
+    }).catch(function (err) { info.textContent = 'Send now is not available: ' + err.message + (bulk ? '' : ' You can still open the draft in Gmail.'); });
+
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (running) return;
+      var jobs = bulk
+        ? list.slice(0, Math.min(MAX_MAIL, remaining || 0)).map(function (p) { var d = emailDraft(p, extra.value.trim()); return { party: p.name, to: partyEmails(p), subject: d.subject, body: d.body }; })
+        : [{ party: list[0].name, to: to.value.split(/[,;\s]+/).filter(Boolean), subject: subject.value.trim(), body: text.value.trim() }];
+      if (!jobs.length) return;
+      if (bulk && !confirm('Send ' + jobs.length + ' emails now? You cannot take them back.')) return;
+      running = true; stop = false; send.disabled = true; fail.textContent = ''; cancel.textContent = 'Stop';
+      var done = 0, failed = 0;
+      var next = function (i) {
+        if (i >= jobs.length || stop) {
+          running = false; cancel.textContent = 'Close';
+          status.textContent = (stop && i < jobs.length ? 'Stopped. ' : 'Finished. ') + done + ' sent' + (failed ? ', ' + failed + ' failed' : '') + '.';
+          return;
+        }
+        status.textContent = 'Sending ' + (i + 1) + ' of ' + jobs.length + '…';
+        fetch('/api/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ by: roleBy() }, jobs[i])) })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) {
+            if (!res.j || !res.j.ok) throw new Error((res.j && res.j.error) || 'Send failed.');
+            done++; if (res.j.remaining != null) remaining = res.j.remaining;
+          })
+          .catch(function (err) { failed++; fail.appendChild(el('li', '', jobs[i].party + ': ' + err.message)); if (/old version|daily mail limit/i.test(err.message)) stop = true; })
+          .then(function () { setTimeout(function () { next(i + 1); }, 400); });      // a short pause between emails
+      };
+      next(0);
+    });
+
+    dlg.showModal();
   }
 
   function buildForm(p, kind) {
@@ -1214,6 +1359,7 @@
     $('export').addEventListener('click', exportCsv);
     $('selSend').addEventListener('click', function () { sendQueue(itemsFor(selectedParties())); });
     $('selClear').addEventListener('click', function () { S.sel = {}; renderTable(); });
+    $('selMail').addEventListener('click', function () { openMailDialog(selectedMail()); });
     $('runStop').addEventListener('click', function () { toExt({ type: 'stop' }); });
     $('refresh').addEventListener('click', function () { load(true); });
     $('prev').addEventListener('click', function () { S.page--; renderTable(); $('parties').scrollIntoView(); });

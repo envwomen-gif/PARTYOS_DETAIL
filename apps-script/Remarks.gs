@@ -12,7 +12,7 @@
  *     Put the same secret in Vercel as REMARKS_SECRET.
  */
 
-const SCRIPT_VERSION = 2;                         // the dashboard refuses to save when the script is older than this
+const SCRIPT_VERSION = 3;                         // the dashboard refuses to save when the script is older than this
 const REMARKS_TAB = 'Sales Remarks';              // sales remarks (the old name "Remarks" also works)
 const ACCOUNTS_TAB = 'Accounts Remarks';          // remarks of the accounts team
 const REMARKS_HEADERS = ['Time', 'ID', 'Key', 'Account', 'Doc No', 'Status', 'Remark', 'Follow-up', 'By', 'Edited', 'Deleted'];
@@ -93,6 +93,8 @@ function doPost(e) {
     lock.waitLock(20000);
 
     if (action === 'wa_save') return json_(saveWhatsapp_(body));
+    if (action === 'mail_quota') return json_({ ok: true, remaining: MailApp.getRemainingDailyQuota() });
+    if (action === 'send_mail') return json_(sendMail_(body));
 
     const sheet = getRemarksSheet_(body.kind === 'accounts' ? ACCOUNTS_TAB : REMARKS_TAB);
     const time = nowText_();
@@ -217,4 +219,39 @@ function saveWhatsapp_(body) {
   });
 
   return { ok: true, row: rows[0] };
+}
+
+
+// ---------------------------------------------------------------------------
+// Email. The dashboard sends: { action: 'send_mail', party, to: [..], subject, body, by }
+// The mail is sent from the Google account that owns this script. Each mail is written in the tab "Email Log".
+// The first time, Google asks you to allow "Send email as you". Deploy a New version after you paste this code.
+// ---------------------------------------------------------------------------
+
+const MAIL_LOG_TAB = 'Email Log';
+const MAIL_SENDER_NAME = 'Accounts Department';
+
+function sendMail_(body) {
+  const to = (body.to || []).map(String).filter(function (e) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e); });
+  if (!to.length) return { ok: false, error: 'No valid email address.' };
+  if (!body.subject || !body.body) return { ok: false, error: 'Subject and message are required.' };
+
+  const remaining = MailApp.getRemainingDailyQuota();
+  if (remaining < to.length) return { ok: false, error: 'The daily mail limit of this Google account is reached. Try again tomorrow.' };
+
+  MailApp.sendEmail({ to: to.join(','), subject: String(body.subject), body: String(body.body), name: MAIL_SENDER_NAME });
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let log = ss.getSheetByName(MAIL_LOG_TAB);
+
+  if (!log) {
+    log = ss.insertSheet(MAIL_LOG_TAB);
+    log.getRange(1, 1, 1, 5).setValues([['Time', 'Party', 'To', 'Subject', 'By']]).setFontWeight('bold').setBackground('#FCE4D6');
+    log.setFrozenRows(1);
+  }
+
+  log.getRange(log.getLastRow() + 1, 1, 1, 5).setNumberFormat('@')
+    .setValues([[nowText_(), text_(body.party), to.join(', '), text_(body.subject), text_(body.by)]]);
+
+  return { ok: true, remaining: remaining - to.length };
 }
