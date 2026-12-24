@@ -312,11 +312,11 @@ function statementLink_(body) {
 
 // ---------------------------------------------------------------------------
 // Run this function ONCE in the editor (choose "authorize", click Run, click Allow).
-// It uses Drive, Gmail and Sheets, so Google shows the permission window for all three.
+// It uses Drive (full access), Gmail and Sheets, so Google shows the permission window for all three.
 // After that, deploy a New version of the web app.
 // ---------------------------------------------------------------------------
 function authorize() {
-  DriveApp.getRootFolder();
+  statementFolder_();                 // makes the Drive folder "Party statements" (this needs FULL Drive access)
   MailApp.getRemainingDailyQuota();
   SpreadsheetApp.getActiveSpreadsheet().getName();
   Logger.log('Permissions are OK.');
