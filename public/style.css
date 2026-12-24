@@ -40,7 +40,7 @@ h2 { font-size: 15px; font-weight: 650; }
 main { display: grid; gap: 16px; min-width: 0; align-content: start; }
 .layout { max-width: 1720px; margin: 0 auto; padding: 20px 24px 48px; display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 16px; align-items: start; }
 
-.btn, select, input[type="search"], input[type="text"], input[type="date"], input[type="number"], textarea {
+.btn, select, input[type="search"], input[type="text"], input[type="date"], input[type="number"], input[type="tel"], textarea {
   font: inherit; color: var(--fg); background: var(--card);
   border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
 }
@@ -159,7 +159,21 @@ td input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .35; }
 .grow { flex: 1; min-width: 0; }
 .bar { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar > i { display: block; height: 100%; width: 0; background: #128c4a; transition: width .3s; }
-.drawer .wa-row { margin-top: -4px; }
+.drawer .wa-box { margin-top: -4px; }
+.wa-box { display: flex; flex-direction: column; gap: 10px; }
+.btn.small { min-height: 30px; padding: 3px 10px; font-size: 12.5px; }
+.btn.icon { min-height: 36px; min-width: 36px; padding: 0; color: var(--muted); }
+.btn.icon:hover:not(:disabled) { color: var(--red); border-color: var(--red); }
+.wa-name { font-weight: 600; }
+.wa-name::after { content: "·"; margin-left: 6px; color: var(--muted); }
+.wa-edit { margin-left: auto; }
+.wa-saved { color: var(--green); font-size: 12.5px; font-weight: 600; }
+.wa-editor { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.wa-lines { display: flex; flex-direction: column; gap: 8px; }
+.wa-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
+.wa-line input { min-width: 0; width: 100%; }
+.wa-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (max-width: 520px) { .wa-line { grid-template-columns: 1fr auto; } .wa-line input:first-child { grid-column: 1 / -1; } }
 .drawer-body { display: flex; flex-direction: column; gap: 16px; }
 .drawer-body > * { flex-shrink: 0; }
 

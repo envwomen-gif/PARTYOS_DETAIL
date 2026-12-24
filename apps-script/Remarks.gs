@@ -80,6 +80,8 @@ function doPost(e) {
 
     lock.waitLock(20000);
 
+    if (action === 'wa_save') return json_(saveWhatsapp_(body));
+
     const sheet = getRemarksSheet_();
     const time = nowText_();
     const stamp = time + (body.by ? ' · ' + body.by : '');
@@ -127,4 +129,79 @@ function doPost(e) {
   } finally {
     try { lock.releaseLock(); } catch (ignore) {}
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// WhatsApp contacts. Tab "Whatsapp": Party | Name 1 | Whatsapp 1 | Name 2 | Whatsapp 2 | ...
+// The dashboard sends: { action: 'wa_save', party: 'PARTY NAME', contacts: [{ name, num }, ...] }
+// All contacts of the party are replaced. A party that is not in the tab gets a new row.
+// ---------------------------------------------------------------------------
+
+const WA_TAB = 'Whatsapp';
+const WA_MAX = 10;
+
+function waKey_(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+/** Finds (or adds) the Name n / Whatsapp n columns in the header row. Returns [{ name, num }] (1-based columns). */
+function waColumns_(sheet) {
+  if (sheet.getLastRow() === 0) sheet.getRange(1, 1).setValue('Party');
+
+  let header = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]
+    .map(function (h) { return String(h).trim(); });
+  const slots = {};
+
+  header.forEach(function (h, i) {
+    let m = /^name\s*(\d+)$/i.exec(h);
+    if (m) (slots[m[1]] = slots[m[1]] || {}).name = i + 1;
+    m = /^whatsapp\s*(\d+)$/i.exec(h);
+    if (m) (slots[m[1]] = slots[m[1]] || {}).num = i + 1;
+  });
+
+  const out = [];
+
+  for (let n = 1; n <= WA_MAX; n++) {
+    const slot = slots[n] || {};
+    if (!slot.name) { slot.name = header.length + 1; header.push('Name ' + n); sheet.getRange(1, slot.name).setValue('Name ' + n); }
+    if (!slot.num) { slot.num = header.length + 1; header.push('Whatsapp ' + n); sheet.getRange(1, slot.num).setValue('Whatsapp ' + n); }
+    out.push(slot);
+  }
+
+  return out;
+}
+
+function saveWhatsapp_(body) {
+  const party = String(body.party || '').replace(/\s+/g, ' ').trim();
+  if (!party) return { ok: false, error: 'Party is required.' };
+
+  const contacts = (body.contacts || []).slice(0, WA_MAX);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(WA_TAB) || ss.insertSheet(WA_TAB);
+  const cols = waColumns_(sheet);
+  const want = waKey_(party);
+  const last = sheet.getLastRow();
+  const rows = [];
+
+  if (last >= 2) {
+    const names = sheet.getRange(2, 1, last - 1, 1).getValues();
+    names.forEach(function (r, i) { if (waKey_(r[0]) === want) rows.push(i + 2); });
+  }
+
+  if (!rows.length) {
+    rows.push(last + 1);
+    sheet.getRange(last + 1, 1).setNumberFormat('@').setValue(party);
+  }
+
+  // The first matching row gets the contacts. Other rows of the same party are cleared, so a removed number stays removed.
+  rows.forEach(function (row, index) {
+    cols.forEach(function (slot, i) {
+      const c = index === 0 ? contacts[i] : null;
+      sheet.getRange(row, slot.name).setNumberFormat('@').setValue(c ? String(c.name || '') : '');
+      sheet.getRange(row, slot.num).setNumberFormat('@').setValue(c ? String(c.num || '') : '');
+    });
+  });
+
+  return { ok: true, row: rows[0] };
 }

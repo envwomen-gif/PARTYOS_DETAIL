@@ -81,3 +81,15 @@ Numbers come from the tab **Whatsapp**: `Party | Whatsapp 1 … Whatsapp 10`. Th
 - Saved devices are kept in a private Vercel Blob store (`partyos-push`).
 - Env vars: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`, and `BLOB_READ_WRITE_TOKEN` (made by the Blob store).
 - Check without sending: call `/api/notify?dry=1` with the header `Authorization: Bearer <CRON_SECRET>`.
+
+
+## WhatsApp names and numbers
+
+Tab `Whatsapp`: `Party | Name 1 | Whatsapp 1 | Name 2 | Whatsapp 2 | ...` (up to 10 pairs). The dashboard reads the names and numbers from this tab.
+
+Users can add, edit and remove names and numbers in the party panel (**Edit names and numbers**). The dashboard writes the change to the same tab through the Apps Script web app.
+
+To turn this on, update the Apps Script once:
+
+1. Copy the new `apps-script/Remarks.gs` into the Apps Script project (replace the old code).
+2. Deploy > Manage deployments > edit the web app > Version: **New version** > Deploy. The web app URL stays the same.

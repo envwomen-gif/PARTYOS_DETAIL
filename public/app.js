@@ -649,11 +649,24 @@
   function showPhone(d) { return d.length === 12 && d.slice(0, 2) === '91' ? d.slice(2, 7) + ' ' + d.slice(7) : '+' + d; }
 
   /** Numbers of a party: the "Whatsapp" tab first (up to 10). If the party is not there, the Data tab. */
-  function partyNumbers(p) {
-    var out = [], raw = S.wa[p.k];
-    if (raw) raw.forEach(function (n) { var d = normPhone(n); if (d && out.indexOf(d) === -1) out.push(d); });
-    if (!out.length) phones(p).forEach(function (d) { if (out.indexOf(d) === -1) out.push(d); });
+  function partyContacts(p) {
+    var out = [], seen = {}, raw = S.wa[p.k];
+    if (raw) raw.forEach(function (c) { var d = normPhone(c.num); if (d && !seen[d]) { seen[d] = 1; out.push({ name: c.name || '', d: d, num: c.num }); } });
+    if (!out.length) phones(p).forEach(function (d) { if (!seen[d]) { seen[d] = 1; out.push({ name: '', d: d, num: showPhone(d) }); } });
     return out.slice(0, 10);
+  }
+  function partyNumbers(p) { return partyContacts(p).map(function (c) { return c.d; }); }
+
+  /* An edit is kept for 3 minutes in this browser, because the sheet feed can be a few seconds late. */
+  function waLocal() { try { return JSON.parse(sessionStorage.getItem('partyos.waLocal') || '{}'); } catch (e) { return {}; } }
+  function applyWaLocal() {
+    var m = waLocal(), now = Date.now(), keep = {};
+    Object.keys(m).forEach(function (k) { if (now - m[k].t < 180000) { keep[k] = m[k]; S.wa[k] = m[k].c; } });
+    try { sessionStorage.setItem('partyos.waLocal', JSON.stringify(keep)); } catch (e) { /* private mode */ }
+  }
+  function rememberWa(key, contacts) {
+    var m = waLocal(); m[key] = { t: Date.now(), c: contacts };
+    try { sessionStorage.setItem('partyos.waLocal', JSON.stringify(m)); } catch (e) { /* private mode */ }
   }
   function canRemind(p) { return p.overdue > 0 && partyNumbers(p).length > 0; }
   function waLink(phone, text) {
@@ -728,25 +741,98 @@
   }
 
   function buildWaRow(p) {
-    var row = el('div', 'wa-row'), nums = partyNumbers(p);
+    var box = el('div', 'wa-box'), row = el('div', 'wa-row'), contacts = partyContacts(p);
     row.appendChild(el('span', 'wa-title', 'WhatsApp'));
-    if (!nums.length) { row.appendChild(el('span', 'muted small', 'No WhatsApp number in the "Whatsapp" tab.')); return row; }
-    if (p.overdue <= 0) { row.appendChild(el('span', 'muted small', 'No overdue bills, so no reminder.')); return row; }
-    var text = reminderText(p);
-    nums.forEach(function (d, i) {
-      var a = el('a', 'wa-chip'); a.href = waLink(d, text); a.target = 'whatsapp_web'; a.rel = 'noopener noreferrer';
-      a.title = 'Send the reminder to +' + d;
-      a.setAttribute('aria-label', 'WhatsApp number ' + (i + 1) + ': ' + showPhone(d));
-      a.appendChild(el('b', '', String(i + 1))); a.appendChild(el('span', '', showPhone(d)));
-      row.appendChild(a);
+    box.appendChild(row);
+    var edit = el('button', 'btn small wa-edit', contacts.length ? 'Edit names and numbers' : 'Add number'); edit.type = 'button';
+    edit.setAttribute('aria-expanded', 'false');
+    var editor = null;
+    edit.addEventListener('click', function () {
+      if (editor) { editor.remove(); editor = null; edit.setAttribute('aria-expanded', 'false'); return; }
+      editor = buildWaEditor(p, contacts, function () { if (editor) { editor.remove(); editor = null; } edit.setAttribute('aria-expanded', 'false'); });
+      box.appendChild(editor); edit.setAttribute('aria-expanded', 'true');
+      var first = editor.querySelector('input'); if (first) first.focus();
     });
-    if (nums.length > 1) {
-      var all = el('button', 'btn wa-all', 'WhatsApp all (' + nums.length + ')'); all.type = 'button';
-      all.title = 'Send the reminder to all ' + nums.length + ' numbers, one by one';
-      all.addEventListener('click', function () { sendQueue(itemsFor([p])); });
-      row.appendChild(all);
+
+    if (!contacts.length) row.appendChild(el('span', 'muted small', 'No WhatsApp number yet.'));
+    else if (p.overdue <= 0) row.appendChild(el('span', 'muted small', 'No overdue bills, so no reminder.'));
+    else {
+      var text = reminderText(p);
+      contacts.forEach(function (c, i) {
+        var a = el('a', 'wa-chip'); a.href = waLink(c.d, text); a.target = 'whatsapp_web'; a.rel = 'noopener noreferrer';
+        a.title = 'Send the reminder to ' + (c.name ? c.name + ' ' : '') + '+' + c.d;
+        a.setAttribute('aria-label', 'WhatsApp ' + (c.name ? c.name + ', ' : 'number ' + (i + 1) + ': ') + showPhone(c.d));
+        a.appendChild(el('b', '', String(i + 1)));
+        if (c.name) a.appendChild(el('span', 'wa-name', c.name));
+        a.appendChild(el('span', '', showPhone(c.d)));
+        row.appendChild(a);
+      });
+      if (contacts.length > 1) {
+        var all = el('button', 'btn wa-all', 'WhatsApp all (' + contacts.length + ')'); all.type = 'button';
+        all.title = 'Send the reminder to all ' + contacts.length + ' numbers, one by one';
+        all.addEventListener('click', function () { sendQueue(itemsFor([p])); });
+        row.appendChild(all);
+      }
     }
-    return row;
+    row.appendChild(edit);
+    if (S.waNote === p.k) { S.waNote = null; var ok = el('span', 'wa-saved', '✓ Saved in the sheet'); ok.setAttribute('role', 'status'); row.appendChild(ok); }
+    return box;
+  }
+
+  /** Inline editor: a name and a number per line. Save writes the "Whatsapp" tab of the sheet. */
+  function buildWaEditor(p, contacts, close) {
+    var f = el('form', 'wa-editor'), list = el('div', 'wa-lines');
+    var MAX = 10;
+    f.setAttribute('aria-label', 'Edit WhatsApp names and numbers of ' + p.name);
+    f.appendChild(el('div', 'wa-hint muted small', 'Name and number are saved in the "Whatsapp" tab of the sheet. All users see the change.'));
+    f.appendChild(list);
+
+    function addLine(name, num) {
+      var line = el('div', 'wa-line');
+      var n = el('input'); n.type = 'text'; n.maxLength = 60; n.placeholder = 'Name (for example: Rahul, owner)'; n.value = name || '';
+      n.setAttribute('aria-label', 'Name'); n.autocomplete = 'off';
+      var t = el('input'); t.type = 'tel'; t.maxLength = 30; t.placeholder = 'WhatsApp number'; t.value = num || '';
+      t.setAttribute('aria-label', 'WhatsApp number'); t.inputMode = 'tel'; t.autocomplete = 'off';
+      var x = el('button', 'btn icon wa-remove', '✕'); x.type = 'button'; x.title = 'Remove this number'; x.setAttribute('aria-label', 'Remove this number');
+      x.addEventListener('click', function () { line.remove(); sync(); });
+      line.appendChild(n); line.appendChild(t); line.appendChild(x); list.appendChild(line);
+      sync();
+      return n;
+    }
+    function sync() { add.disabled = list.children.length >= MAX; add.textContent = list.children.length >= MAX ? 'Maximum ' + MAX + ' numbers' : '+ Add number'; }
+
+    var add = el('button', 'btn small', '+ Add number'); add.type = 'button';
+    add.addEventListener('click', function () { addLine('', '').focus(); });
+    var save = el('button', 'btn primary', 'Save'); save.type = 'submit';
+    var cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', close);
+    var msg = el('span', 'muted small'); msg.setAttribute('role', 'status');
+    var actions = el('div', 'wa-actions'); [add, save, cancel, msg].forEach(function (n) { actions.appendChild(n); });
+    f.appendChild(actions);
+
+    (S.wa[p.k] && S.wa[p.k].length ? S.wa[p.k] : contacts.map(function (c) { return { name: c.name, num: c.num }; }))
+      .forEach(function (c) { addLine(c.name, c.num); });
+    if (!list.children.length) addLine('', '');
+
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var rows = [].slice.call(list.children).map(function (line) {
+        var i = line.querySelectorAll('input'); return { name: i[0].value.trim(), num: i[1].value.trim() };
+      }).filter(function (c) { return c.name || c.num; });
+      for (var i = 0; i < rows.length; i++) {
+        if (!rows[i].num) { msg.textContent = 'Add a number for "' + rows[i].name + '".'; return; }
+        if (!normPhone(rows[i].num)) { msg.textContent = 'Check the number "' + rows[i].num + '". Use 10 digits, or add the country code.'; return; }
+      }
+      save.disabled = true; msg.textContent = 'Saving…';
+      fetch('/api/whatsapp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ party: p.name, contacts: rows }) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+          if (!res.j || !res.j.ok) throw new Error((res.j && res.j.error) || 'Save failed.');
+          S.wa[p.k] = res.j.item.c; rememberWa(p.k, res.j.item.c);
+          S.waNote = p.k; compute(); renderTable(); var np = findParty(p.k); if (np) renderDrawer(np);
+        })
+        .catch(function (err) { save.disabled = false; msg.textContent = 'Not saved: ' + err.message; });
+    });
+    return f;
   }
 
   function buildForm(p) {
@@ -961,7 +1047,11 @@
       fetch('/api/whatsapp' + (force ? '?t=' + Date.now() : '')).then(function (r) { return r.json(); }).catch(function () { return { items: [] }; })
     ]).then(function (res) {
       S.wa = {};
-      (res[2].items || []).forEach(function (it) { S.wa[String(it.n).replace(/\s+/g, ' ').trim().toUpperCase()] = it.p; });
+      (res[2].items || []).forEach(function (it) {
+        S.wa[String(it.n).replace(/\s+/g, ' ').trim().toUpperCase()] = it.c || (it.p || []).map(function (n) { return { name: '', num: n }; });
+      });
+      S.waConfigured = res[2].configured !== false;
+      applyWaLocal();                                              // keep a fresh edit visible while the sheet catches up
       S.rows = res[0].rows; S.fetchedAt = res[0].fetchedAt;
       prepare(S.rows);
       var server = (res[1].items || []);
