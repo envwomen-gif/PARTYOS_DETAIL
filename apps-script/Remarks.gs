@@ -12,7 +12,7 @@
  *     Put the same secret in Vercel as REMARKS_SECRET.
  */
 
-const SCRIPT_VERSION = 3;                         // the dashboard refuses to save when the script is older than this
+const SCRIPT_VERSION = 4;                         // the dashboard refuses to save when the script is older than this
 const REMARKS_TAB = 'Sales Remarks';              // sales remarks (the old name "Remarks" also works)
 const ACCOUNTS_TAB = 'Accounts Remarks';          // remarks of the accounts team
 const REMARKS_HEADERS = ['Time', 'ID', 'Key', 'Account', 'Doc No', 'Status', 'Remark', 'Follow-up', 'By', 'Edited', 'Deleted'];
@@ -239,19 +239,27 @@ function sendMail_(body) {
   const remaining = MailApp.getRemainingDailyQuota();
   if (remaining < to.length) return { ok: false, error: 'The daily mail limit of this Google account is reached. Try again tomorrow.' };
 
-  MailApp.sendEmail({ to: to.join(','), subject: String(body.subject), body: String(body.body), name: MAIL_SENDER_NAME });
+  const options = { to: to.join(','), subject: String(body.subject), body: String(body.body), name: MAIL_SENDER_NAME };
+
+  // Optional attachment: { name, data } with the PDF as base64 text.
+  const file = body.attachment;
+  if (file && file.data) {
+    options.attachments = [Utilities.newBlob(Utilities.base64Decode(file.data), 'application/pdf', String(file.name || 'statement.pdf'))];
+  }
+
+  MailApp.sendEmail(options);
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let log = ss.getSheetByName(MAIL_LOG_TAB);
 
   if (!log) {
     log = ss.insertSheet(MAIL_LOG_TAB);
-    log.getRange(1, 1, 1, 5).setValues([['Time', 'Party', 'To', 'Subject', 'By']]).setFontWeight('bold').setBackground('#FCE4D6');
+    log.getRange(1, 1, 1, 6).setValues([['Time', 'Party', 'To', 'Subject', 'By', 'Attachment']]).setFontWeight('bold').setBackground('#FCE4D6');
     log.setFrozenRows(1);
   }
 
-  log.getRange(log.getLastRow() + 1, 1, 1, 5).setNumberFormat('@')
-    .setValues([[nowText_(), text_(body.party), to.join(', '), text_(body.subject), text_(body.by)]]);
+  log.getRange(log.getLastRow() + 1, 1, 1, 6).setNumberFormat('@')
+    .setValues([[nowText_(), text_(body.party), to.join(', '), text_(body.subject), text_(body.by), file && file.data ? text_(file.name) : '']]);
 
   return { ok: true, remaining: remaining - to.length };
 }

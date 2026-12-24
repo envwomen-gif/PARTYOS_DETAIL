@@ -273,3 +273,4 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
 .mail-actions a.btn { display: inline-flex; align-items: center; text-decoration: none; color: var(--fg); }
 .mail-fail { margin: 0; padding-left: 18px; color: var(--red); font-size: 13px; }
 .mail-fail:empty { display: none; }
+.mail-form label.check { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--fg); }

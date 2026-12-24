@@ -1,4 +1,8 @@
 {
+  "functions": {
+    "api/statement.js": { "includeFiles": "node_modules/pdfkit/js/data/**" },
+    "api/email.js": { "includeFiles": "node_modules/pdfkit/js/data/**" }
+  },
   "headers": [
     {
       "source": "/(.*)",

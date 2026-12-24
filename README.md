@@ -107,4 +107,8 @@ To turn this on, update the Apps Script once:
 - **Write reminder email** (party panel) opens a window with a draft. You can edit it, then **Send now**, **Open in Gmail** or **Open in mail app**.
 - Select parties in the list, then **Email selected (N)** sends one email per party, one by one (maximum 100 per run). The window shows a preview and the number of emails left today.
 - Emails are sent from the Google account that owns the Apps Script. Each email is written in the tab `Email Log`. The server only sends to the addresses of that party in the Data tab.
-- Update the Apps Script (`apps-script/Remarks.gs`, version 3) and deploy a **New version**. Google asks once to allow "Send email as you". Check: `/api/remarks?check=1` must show version 3.
+- Update the Apps Script (`apps-script/Remarks.gs`, version 4) and deploy a **New version**. Google asks once to allow "Send email as you". Check: `/api/remarks?check=1` must show version 4.
+
+## Statement PDF
+
+`/api/statement?party=NAME` makes the outstanding report of one party as a PDF (same layout as the accounts software report). The company header is in `api/_statement.js` (`COMPANY`). The bank line comes from the Vercel variable `STATEMENT_BANK` (it is not kept in the code). The party panel has **Open statement (PDF)**. Emails attach this PDF.

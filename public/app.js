@@ -543,6 +543,7 @@
     if (!contact.childNodes.length) contact.appendChild(el('span', 'muted small', 'No phone number in the sheet.'));
     body.appendChild(contact);
     body.appendChild(buildMailRow(p));
+    body.appendChild(buildStatementRow(p));
     body.appendChild(buildWaRow(p));
     if (p.ad) body.appendChild(el('p', 'muted small', p.ad));
 
@@ -948,6 +949,7 @@
   var MAX_MAIL = 100;                    // one run; the Google account also has a daily limit
 
   /** The email draft of a party. The same facts as the WhatsApp message: oldest bill first, at most 15 bills. */
+  var ATTACH_LINE = 'The outstanding statement (PDF) is attached.';
   function emailDraft(part, extra) {
     var p = findParty(part.k) || part;
     var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.n - a.n; });
@@ -961,7 +963,7 @@
     lines.push('', 'Total overdue: Rs. ' + inr2.format(total), '(as on ' + showDate(todayIso()) + ')', '');
     if (p.red) lines.push('Some of these bills are long overdue. Please treat this as urgent. We may hold further supply if we do not receive the payment.', '');
     if (extra) lines.push(extra, '');
-    lines.push('Please pay at the earliest and send us the payment details (UTR / cheque no.).',
+    lines.push(ATTACH_LINE, '', 'Please pay at the earliest and send us the payment details (UTR / cheque no.).',
       'If you already paid, please ignore this email and send us the details, so we can update your account.', '', 'Thank you,', SIGNATURE);
     return { subject: 'Payment reminder: ' + p.name + ' - overdue Rs. ' + inr2.format(total), body: lines.join('\n') };
   }
@@ -978,6 +980,16 @@
     return row;
   }
 
+  /** Panel row: the outstanding statement of the party as a PDF (made from the Data tab when you click). */
+  function buildStatementRow(p) {
+    var row = el('div', 'contact'), a = el('a', 'btn small', 'Open statement (PDF)');
+    row.appendChild(el('span', 'wa-title', 'Statement'));
+    a.href = '/api/statement?party=' + encodeURIComponent(p.name); a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.title = 'The outstanding report of ' + p.name + ' as a PDF';
+    row.appendChild(a);
+    return row;
+  }
+
   function mailLinks(to, d) {
     var q = 'to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(d.subject) + '&body=' + encodeURIComponent(d.body);
     return { gmail: 'https://mail.google.com/mail/?view=cm&fs=1&' + q, app: 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(d.subject) + '&body=' + encodeURIComponent(d.body) };
@@ -991,7 +1003,7 @@
     box.appendChild(el('h2', '', bulk ? 'Email ' + plural(list.length, 'party').replace('partys', 'parties') : 'Email: ' + list[0].name));
     var info = el('p', 'muted small'); box.appendChild(info);
     var f = el('form', 'mail-form'); box.appendChild(f);
-    var to, subject, text, extra;
+    var to, subject, text, extra, attach = { checked: true };
 
     function field(label, node) { var l = el('label', '', label); l.appendChild(node); f.appendChild(l); return node; }
     if (!bulk) {
@@ -999,6 +1011,15 @@
       to = field('To', el('input')); to.type = 'text'; to.value = partyEmails(list[0]).join(', ');
       subject = field('Subject', el('input')); subject.type = 'text'; subject.maxLength = 200; subject.value = d0.subject;
       text = field('Message', el('textarea')); text.rows = 16; text.maxLength = 8000; text.value = d0.body;
+      var pl = el('label', 'check'); attach = el('input'); attach.type = 'checkbox'; attach.checked = true;
+      pl.appendChild(attach); pl.appendChild(document.createTextNode(' Attach the statement PDF')); f.appendChild(pl);
+      // The sentence "The outstanding statement (PDF) is attached." follows the box.
+      attach.addEventListener('change', function () {
+        var has = text.value.indexOf(ATTACH_LINE) !== -1;
+        if (attach.checked && !has) text.value = text.value.replace(/\n(Please pay at the earliest)/, '\n' + ATTACH_LINE + '\n\n$1');
+        if (!attach.checked && has) text.value = text.value.replace(ATTACH_LINE + '\n\n', '').replace(ATTACH_LINE, '');
+        text.dispatchEvent(new Event('input'));
+      });
     } else {
       extra = field('Extra line for every email (optional)', el('textarea')); extra.rows = 2; extra.maxLength = 500;
       extra.placeholder = 'Example: Please contact us if you need a statement.';
@@ -1032,7 +1053,7 @@
     fetch('/api/email').then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) throw new Error(j.error || 'Email sending is not ready.');
       remaining = j.remaining;
-      info.textContent = 'Sent from the company Google account. Emails left today: ' + remaining + '.' + (bulk && list.length > Math.min(MAX_MAIL, remaining) ? ' Only the first ' + Math.min(MAX_MAIL, remaining) + ' are sent in this run.' : '');
+      info.textContent = 'Each email has the statement PDF attached. Sent from the company Google account. Emails left today: ' + remaining + '.' + (bulk && list.length > Math.min(MAX_MAIL, remaining) ? ' Only the first ' + Math.min(MAX_MAIL, remaining) + ' are sent in this run.' : '');
       send.disabled = !okRole || remaining < 1;
       if (!okRole) status.textContent = 'Choose your role at the top of the page first.';
     }).catch(function (err) { info.textContent = 'Send now is not available: ' + err.message + (bulk ? '' : ' You can still open the draft in Gmail.'); });
@@ -1041,8 +1062,8 @@
       e.preventDefault();
       if (running) return;
       var jobs = bulk
-        ? list.slice(0, Math.min(MAX_MAIL, remaining || 0)).map(function (p) { var d = emailDraft(p, extra.value.trim()); return { party: p.name, to: partyEmails(p), subject: d.subject, body: d.body }; })
-        : [{ party: list[0].name, to: to.value.split(/[,;\s]+/).filter(Boolean), subject: subject.value.trim(), body: text.value.trim() }];
+        ? list.slice(0, Math.min(MAX_MAIL, remaining || 0)).map(function (p) { var d = emailDraft(p, extra.value.trim()); return { party: p.name, to: partyEmails(p), subject: d.subject, body: d.body, attach: true }; })
+        : [{ party: list[0].name, to: to.value.split(/[,;\s]+/).filter(Boolean), subject: subject.value.trim(), body: text.value.trim(), attach: attach.checked }];
       if (!jobs.length) return;
       if (bulk && !confirm('Send ' + jobs.length + ' emails now? You cannot take them back.')) return;
       running = true; stop = false; send.disabled = true; fail.textContent = ''; cancel.textContent = 'Stop';

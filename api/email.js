@@ -1,16 +1,16 @@
 'use strict';
 
 const { send } = require('./_lib');
-const { loadRows } = require('./data');
+const { statementFor, cachedRows } = require('./_statement');
 const { readBody, callScript } = require('./_script');
 
 // Sends one email through the Apps Script web app (it sends from the Google account of the script owner).
 // Safety rules:
 //  - a recipient must be an email address of that party in the Data tab (columns Email and MSME No),
 //  - only the known user names can send,
-//  - the web app must be version 3 or newer.
+//  - the web app must be version 4 or newer (it adds the PDF attachment).
 const NAMES = ['Admin', 'Trisha', 'Namita', 'Sanika', 'Anisha'];
-const MAIL_VERSION = 3;
+const MAIL_VERSION = 4;
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
@@ -21,7 +21,7 @@ async function partyEmails() {
   if (cache.map && Date.now() - cache.at < 60000) return cache.map;
 
   const map = new Map();
-  (await loadRows()).forEach((r) => {
+  (await cachedRows()).forEach((r) => {
     const key = clean(r.a).toUpperCase();
     const list = map.get(key) || new Set();
     [r.em, r.em2].forEach((text) => String(text || '').split(/[,;\s]+/).forEach((e) => {
@@ -57,7 +57,15 @@ async function sendMail(req, res) {
   const bad = to.find((e) => !EMAIL.test(e) || !allowed.has(e));
   if (bad) return send(res, 400, { error: 'The address "' + bad + '" is not an email address of this party in the Data tab.' });
 
-  const out = await callScript({ action: 'send_mail', party, to: Array.from(new Set(to)), subject, body, by }, MAIL_VERSION);
+  // The statement PDF of the party is made here, from the same Data tab, and sent as an attachment.
+  let attachment = null;
+  if (b.attach !== false) {
+    const pdf = await statementFor(party);
+    if (!pdf) return send(res, 400, { error: 'This party has no bills in the Data tab.' });
+    attachment = { name: pdf.filename, data: pdf.buffer.toString('base64') };
+  }
+
+  const out = await callScript({ action: 'send_mail', party, to: Array.from(new Set(to)), subject, body, by, attachment }, MAIL_VERSION);
   send(res, 200, { ok: true, remaining: out.remaining });
 }
 
