@@ -107,7 +107,7 @@ To turn this on, update the Apps Script once:
 - **Write reminder email** (party panel) opens a window with a draft. You can edit it, then **Send now**, **Open in Gmail** or **Open in mail app**.
 - Select parties in the list, then **Email selected (N)** sends one email per party, one by one (maximum 100 per run). The window shows a preview and the number of emails left today.
 - Emails are sent from the Google account that owns the Apps Script. Each email is written in the tab `Email Log`. The server only sends to the addresses of that party in the Data tab.
-- Update the Apps Script (`apps-script/Remarks.gs`, version 5) and deploy a **New version**. Google asks once to allow "Send email as you". Check: `/api/remarks?check=1` must show version 5.
+- Update the Apps Script (`apps-script/Remarks.gs`, version 5). Run the function `authorize` once and click Allow and deploy a **New version**. Google asks once to allow "Send email as you". Check: `/api/remarks?check=1` must show version 5.
 
 ## Statement PDF
 

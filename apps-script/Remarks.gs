@@ -308,3 +308,16 @@ function statementLink_(body) {
 
   return { ok: true, url: created.getUrl(), days: STATEMENT_KEEP_DAYS };
 }
+
+
+// ---------------------------------------------------------------------------
+// Run this function ONCE in the editor (choose "authorize", click Run, click Allow).
+// It uses Drive, Gmail and Sheets, so Google shows the permission window for all three.
+// After that, deploy a New version of the web app.
+// ---------------------------------------------------------------------------
+function authorize() {
+  DriveApp.getRootFolder();
+  MailApp.getRemainingDailyQuota();
+  SpreadsheetApp.getActiveSpreadsheet().getName();
+  Logger.log('Permissions are OK.');
+}
