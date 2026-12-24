@@ -24,6 +24,7 @@ module.exports = async function handler(req, res) {
     const dry = url.searchParams.get('dry') === '1';
     const force = url.searchParams.get('force') === '1';
 
+    console.log('notify start', new Date().toISOString());
     const result = await push.findParties();
     const state = await push.readState();
     const slot = result.today + (push.hourIst() < 13 ? ' am' : ' pm');
@@ -32,6 +33,7 @@ module.exports = async function handler(req, res) {
       withRemarkToday: result.doneToday, pending: result.pending.length
     };
 
+    console.log('notify info', JSON.stringify(info));
     if (!result.pending.length) return send(res, 200, Object.assign({ ok: true, sent: false, reason: 'Every red party has a remark today.' }, info));
     const message = push.buildMessage(result);
     if (dry) return send(res, 200, Object.assign({ ok: true, sent: false, dry: true, message }, info));
@@ -41,6 +43,7 @@ module.exports = async function handler(req, res) {
     const out = await push.sendAll(state, message);
     state.last = { [slot]: new Date().toISOString() };
     await push.writeState(state);
+    console.log('notify sent', JSON.stringify(Object.assign({}, out, info)));
     send(res, 200, Object.assign({ ok: true, sent: true }, out, info));
   } catch (error) {
     send(res, 500, { ok: false, error: error.message || String(error) });

@@ -52,11 +52,12 @@ function validSubscription(sub) {
 async function addSubscription(sub) {
   if (!validSubscription(sub)) throw new Error('Invalid subscription.');
   const state = await readState();
+  const isNew = !state.subs.some((s) => s.endpoint === sub.endpoint);
   const rest = state.subs.filter((s) => s.endpoint !== sub.endpoint);
   rest.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, added: new Date().toISOString() });
   state.subs = rest.slice(-MAX_SUBSCRIPTIONS);
   await writeState(state);
-  return state.subs.length;
+  return { count: state.subs.length, isNew, sub: rest[rest.length - 1] };
 }
 
 async function removeSubscription(endpoint) {
@@ -166,7 +167,29 @@ async function sendAll(state, message) {
   return { sent, removed, failed };
 }
 
+/**
+ * One message for a device that was just turned on.
+ * After 10:00 India time: the current list (the message of the slot that has passed).
+ * Before 10:00: a short note that says when the first one comes.
+ */
+async function welcomeMessage() {
+  if (hourIst() < 10) {
+    return { title: 'Notifications are on', body: 'You get the red-days list at 10:00 and at 16:00.', key: '', tag: 'red-welcome' };
+  }
+  const result = await findParties();
+  if (!result.pending.length) {
+    return { title: 'Notifications are on', body: 'No red party is waiting for a remark now. Next list: ' + (hourIst() < 16 ? '16:00' : 'tomorrow 10:00') + '.', key: '', tag: 'red-welcome' };
+  }
+  return buildMessage(result);
+}
+
+async function status() {
+  const state = await readState();
+  return { devices: state.subs.length, last: state.last, serverTimeIst: new Date(Date.now() + 5.5 * 3600000).toISOString().replace('T', ' ').slice(0, 16) };
+}
+
 module.exports = {
+  welcomeMessage, status,
   todayIst, hourIst, readState, writeState, addSubscription, removeSubscription,
   findParties, buildMessage, sendAll
 };
