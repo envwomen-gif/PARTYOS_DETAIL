@@ -58,4 +58,16 @@ async function callScript(payload) {
   return out;
 }
 
-module.exports = { readBody, callScript };
+/** Asks the web app for its version. Used by the status check. */
+async function scriptStatus() {
+  if (!process.env.REMARKS_WEBHOOK_URL) return { connected: false };
+  try {
+    const response = await fetch(process.env.REMARKS_WEBHOOK_URL, { redirect: 'follow' });
+    const out = JSON.parse(await response.text());
+    return { connected: true, version: out.v || 1, upToDate: out.v >= MIN_VERSION, needs: MIN_VERSION, secretSet: !!process.env.REMARKS_SECRET };
+  } catch (error) {
+    return { connected: true, version: null, upToDate: false, error: 'The web app did not answer with JSON. Check Who has access = Anyone.' };
+  }
+}
+
+module.exports = { readBody, callScript, scriptStatus };

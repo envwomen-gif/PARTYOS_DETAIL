@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const { fetchTab, fetchSalesRemarks, send } = require('./_lib');
-const { readBody, callScript } = require('./_script');
+const { readBody, callScript, scriptStatus } = require('./_script');
 
 // Remarks tab columns: Time | ID | Key | Account | Doc No | Status | Remark | Follow-up | By | Edited | Deleted
 // Sales remarks: tab "Sales Remarks" (old name "Remarks"; column L = Assigned to). Accounts remarks: tab "Accounts Remarks" (same columns A-K).
@@ -110,7 +110,10 @@ async function remove(req, res) {
 
 module.exports = async function handler(req, res) {
   try {
-    if (req.method === 'GET') return await list(res);
+    if (req.method === 'GET') {
+      if (/[?&]check=1/.test(req.url || '')) return send(res, 200, await scriptStatus());
+      return await list(res);
+    }
     if (req.method === 'POST') return await add(req, res);
     if (req.method === 'PUT') return await edit(req, res);
     if (req.method === 'DELETE') return await remove(req, res);
