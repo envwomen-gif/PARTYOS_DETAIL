@@ -123,6 +123,12 @@
   /* ---------- roles (the choice is kept in this browser, like a login) ---------- */
   var ACCOUNTS_TEAM = ['Namita', 'Sanika', 'Anisha'];
   function roleBy() { return S.role === 'admin' ? 'Admin' : S.role === 'sales' ? 'Trisha' : ACCOUNTS_TEAM.indexOf(S.role) !== -1 ? S.role : ''; }
+  /** Default view: Admin opens the Standard view. Every other role (and no role) opens the Action queue. */
+  function defaultMode() { return S.role === 'admin' ? 'normal' : 'work'; }
+  function setMode(mode) {
+    S.mode = mode; S.page = 0;
+    Array.prototype.forEach.call($('mode').children, function (x) { x.setAttribute('aria-checked', x.dataset.mode === mode ? 'true' : 'false'); });
+  }
   function canSales() { return S.role === 'admin' || S.role === 'sales'; }
   function canAccounts() { return S.role === 'admin' || ACCOUNTS_TEAM.indexOf(S.role) !== -1; }
   function sameName(a, b) { return String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase(); }
@@ -1195,9 +1201,11 @@
     bindF('fDueFrom', 'dueFrom'); bindF('fDueTo', 'dueTo'); bindF('fMinOd', 'minOd', 'input'); bindF('fRstat', 'rstat'); bindF('fRact', 'ract'); bindF('fAcc', 'acc');
     var roleSel = $('role'); roleSel.value = S.role; if (roleSel.value !== S.role) S.role = '';
     roleSel.classList.toggle('unset', !S.role);
+    setMode(defaultMode());
     roleSel.addEventListener('change', function () {
       S.role = this.value; localStorage.setItem('partyos.role', S.role); this.classList.toggle('unset', !S.role);
-      S.editId = null; var op = S.open && findParty(S.open); if (op) renderDrawer(op);
+      S.editId = null; setMode(defaultMode());
+      var op = S.open && findParty(S.open); if (op) renderDrawer(op);
       update();
     });
     $('filtersToggle').addEventListener('click', function () {
