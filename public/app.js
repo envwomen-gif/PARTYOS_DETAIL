@@ -912,12 +912,21 @@
         a.appendChild(el('span', '', showPhone(c.d)));
         // With the extension (2.4) the click sends the short message and the PDF. Without it, the link sends the text only.
         a.addEventListener('click', function (e) {
-          if (!pdfCapable()) return;
+          if (!pdfCapable()) {
+            banner('Only the text goes to WhatsApp. The PDF needs the extension version 2.4. Download it: /wa-extension.zip, then remove the old one in chrome://extensions and load the new folder.', true);
+            return;
+          }
           e.preventDefault();
           sendQueue(itemsFor([p]).filter(function (it) { return it.phone === c.d; }));
         });
         row.appendChild(a);
       });
+      if (!pdfCapable()) {
+        var warn = el('span', 'wa-warn');
+        warn.appendChild(document.createTextNode(S.ext ? 'Your extension is version ' + S.extVersion + '. The PDF is not sent. ' : 'The PDF is sent only with the extension. '));
+        var dl = el('a', '', 'Install version 2.4'); dl.href = '/wa-extension.zip'; dl.download = 'wa-extension.zip';
+        warn.appendChild(dl); row.appendChild(warn);
+      }
       if (contacts.length > 1) {
         var all = el('button', 'btn wa-all', 'WhatsApp all (' + contacts.length + ')'); all.type = 'button';
         all.title = 'Send the reminder to all ' + contacts.length + ' numbers, one by one';

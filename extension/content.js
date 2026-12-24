@@ -129,13 +129,35 @@
     await sleep(CFG.FIRST_WAIT);
     box.focus();
 
+    // 1st way: paste the file into the message box.
     var data = new DataTransfer();
     data.items.add(toFile(item.pdf));
     box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
 
     // The preview shows a Send button when the file is accepted.
     var t1 = Date.now();
-    while (Date.now() - t1 < 15000 && !findSendTarget()) await sleep(300);
+    while (Date.now() - t1 < 6000 && !findSendTarget()) await sleep(300);
+
+    // 2nd way: the Attach menu and its hidden file field (like choosing a document by hand).
+    if (!findSendTarget()) {
+      var clip = document.querySelector('[aria-label="Attach" i], span[data-icon="plus"], span[data-icon="plus-rounded"], span[data-icon="attach-menu-plus"], span[data-icon="clip"]');
+      if (clip) fullClick(clip.closest('button, [role="button"]') || clip);
+      await sleep(900);
+
+      var inputs = Array.prototype.slice.call(document.querySelectorAll('input[type="file"]'));
+      var field = inputs.filter(function (i) { return !/^(image|video)/i.test(i.getAttribute('accept') || ''); })[0] || inputs[inputs.length - 1];
+
+      if (field) {
+        var data2 = new DataTransfer();
+        data2.items.add(toFile(item.pdf));
+        field.files = data2.files;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      var t2 = Date.now();
+      while (Date.now() - t2 < 15000 && !findSendTarget()) await sleep(300);
+    }
+
     if (!findSendTarget()) return { state: 'failed', note: 'The PDF could not be attached. Nothing was sent.' };
 
     await sleep(800);
