@@ -723,23 +723,42 @@
   function todayIso() { return new Date(S.today * DAY).toISOString().slice(0, 10); }
 
   /** Same message as the Apps Script report: oldest bill first, at most 10 bills. */
-  function reminderText(p) {
+  function reminderText(part, withPdf) {
+    var p = findParty(part.k) || part;
     var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.n - a.n; });
-    var shown = bills.slice(0, 10), hidden = bills.slice(10);
-    var lines = ['Dear ' + p.name + ',', '', '⚠️ *OVERDUE PAYMENT WARNING*',
-      'Your payment is overdue. Please clear the amount below *immediately*. If payment is not received, we may hold further supply.',
-      '', '*Overdue bills (' + bills.length + '):*'];
-    shown.forEach(function (b, i) {
-      lines.push((i + 1) + '. Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.n + ' days | Rs. ' + inr2.format(b.bal));
-    });
-    if (hidden.length) {
-      lines.push('...and ' + hidden.length + ' more bill(s): Rs. ' + inr2.format(hidden.reduce(function (t, b) { return t + b.bal; }, 0)));
-    }
     var total = bills.reduce(function (t, b) { return t + b.bal; }, 0);
-    lines.push('', '*Total overdue: Rs. ' + inr2.format(total) + '*', '(as on ' + showDate(todayIso()) + ')', '',
-      'Please pay today and send the payment details (UTR / cheque no.) in this chat. If you already paid, please ignore this message and send the details so we can update your account.');
+    var lines = ['Dear ' + p.name + ',', '',
+      'Your payment of Rs. ' + inr2.format(total) + ' is overdue (' + plural(bills.length, 'bill') + ', oldest ' + (bills[0] ? bills[0].n : 0) + ' days).'];
+    if (withPdf) {
+      lines.push('Please see the attached statement.');
+    } else {
+      // No PDF: the three oldest bills are in the text.
+      bills.slice(0, 3).forEach(function (b) { lines.push('- Bill ' + b.d + ' | Due ' + showDate(b.du) + ' | ' + b.n + ' days | Rs. ' + inr2.format(b.bal)); });
+      if (bills.length > 3) lines.push('...and ' + (bills.length - 3) + ' more bill(s).');
+    }
+    lines.push(p.red ? 'Please pay today. We may hold further supply.' : 'Please pay at the earliest.',
+      'After payment, send the details (UTR / cheque no.) here. If you already paid, please ignore this message.');
     if (SIGNATURE) lines.push('', 'Thank you,', SIGNATURE);
     return lines.join('\n');
+  }
+
+  /** The extension can attach the PDF from version 2.4. */
+  function pdfCapable() {
+    var v = String(S.extVersion || '0').split('.').map(Number);
+    return !!S.ext && (v[0] > 2 || (v[0] === 2 && (v[1] || 0) >= 4));
+  }
+
+  /** Loads the statement PDF of a party as { name, data } (base64). */
+  function loadPdf(name) {
+    return fetch('/api/statement?party=' + encodeURIComponent(name)).then(function (r) {
+      if (!r.ok) throw new Error('The statement of ' + name + ' could not be made.');
+      var file = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'statement.pdf';
+      return r.arrayBuffer().then(function (buf) {
+        var bytes = new Uint8Array(buf), bin = '';
+        for (var i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+        return { name: file, data: btoa(bin) };
+      });
+    });
   }
 
   /* ---------- WhatsApp numbers ---------- */
@@ -786,23 +805,38 @@
   function sendQueue(items) {
     if (!items.length) return;
     if (!S.ext) {
-      banner('The MIS WhatsApp extension (version 2.3) was not found in this browser. Download it, install it in Chrome, reload this page and try again: /wa-extension.zip', true);
+      banner('The MIS WhatsApp extension (version 2.4) was not found in this browser. Download it, install it in Chrome, reload this page and try again: /wa-extension.zip', true);
       return;
     }
     var list = items.slice(0, MAX_BATCH);
-    // Open (or reuse) the WhatsApp Web tab. The panel there asks you to press "Start sending".
-    window.open('https://web.whatsapp.com/', 'whatsapp_web');
-    toExt({ type: 'queue', items: list });
-    banner('Go to the WhatsApp tab and press "Start sending". ' + list.length + ' message(s) are ready' +
-      (items.length > list.length ? ' (maximum ' + MAX_BATCH + ' per run; run again for the rest).' : '.'), false);
+    var names = []; list.forEach(function (it) { if (it.pdfParty && names.indexOf(it.pdfParty) === -1) names.push(it.pdfParty); });
+    if (names.length) banner('Preparing ' + plural(names.length, 'statement') + '…', false);
+
+    // Statement PDFs are made one party at a time (one PDF per party, shared by its numbers).
+    var pdfs = {};
+    names.reduce(function (chain, name) { return chain.then(function () { return loadPdf(name).then(function (f) { pdfs[name] = f; }); }); }, Promise.resolve())
+      .then(function () {
+        var out = list.map(function (it) { var c = { name: it.name, phone: it.phone, text: it.text }; if (it.pdfParty) c.pdf = pdfs[it.pdfParty]; return c; });
+        // Open (or reuse) the WhatsApp Web tab. The panel there asks you to press "Start sending".
+        window.open('https://web.whatsapp.com/', 'whatsapp_web');
+        toExt({ type: 'queue', items: out });
+        banner('Go to the WhatsApp tab and press "Start sending". ' + list.length + ' message(s) are ready' +
+          (names.length ? ' with the statement PDF' : '') +
+          (items.length > list.length ? ' (maximum ' + MAX_BATCH + ' per run; run again for the rest).' : '.'), false);
+      })
+      .catch(function (err) { banner('Nothing was queued. ' + err.message, true); });
   }
 
   function itemsFor(parties) {
-    var out = [];
+    var out = [], pdf = pdfCapable();
     parties.forEach(function (part) {
       var p = findParty(part.k) || part;      // the full party, not only the bills in the age filter
-      var text = reminderText(p), nums = partyNumbers(p);
-      nums.forEach(function (d, i) { out.push({ name: p.name + (nums.length > 1 ? ' (' + (i + 1) + ')' : ''), phone: d, text: text }); });
+      var text = reminderText(p, pdf), nums = partyNumbers(p);
+      nums.forEach(function (d, i) {
+        var it = { name: p.name + (nums.length > 1 ? ' (' + (i + 1) + ')' : ''), phone: d, text: text };
+        if (pdf) it.pdfParty = p.name;
+        out.push(it);
+      });
     });
     return out;
   }
@@ -823,7 +857,7 @@
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.mis !== 'wa-ext') return;
-    if (d.type === 'ready') { S.ext = true; S.extChecked = true; toExt({ type: 'status' }); }
+    if (d.type === 'ready') { S.ext = true; S.extVersion = d.version; S.extChecked = true; toExt({ type: 'status' }); }
     else if (d.type === 'progress') onRunState(d.state);
     else if (d.type === 'error') banner(d.message, true);
   });
@@ -843,7 +877,8 @@
     if (!all.length) return;
     $('selCount').textContent = plural(all.length, 'party').replace('partys', 'parties') + ' selected · ' + plural(numbers, 'number') + ' · ' + plural(mails, 'email');
     $('selHint').textContent = numbers > MAX_BATCH ? 'WhatsApp: maximum ' + MAX_BATCH + ' messages per run. The first ' + MAX_BATCH + ' are sent. Run again for the rest.' :
-      (S.ext ? 'WhatsApp is sent one by one with a pause between messages.' : S.extChecked ? 'WhatsApp extension not found. Install version 2.3 to send in bulk.' : 'Checking the WhatsApp extension…');
+      (S.ext ? 'WhatsApp is sent one by one with a pause between messages.' : S.extChecked ? 'WhatsApp extension not found. Install version 2.4 to send in bulk.' : 'Checking the WhatsApp extension…') +
+      (S.ext && !pdfCapable() ? ' Your extension is version ' + S.extVersion + '. Install version 2.4 to send the PDF too.' : '');
     $('selSend').hidden = !parties.length;
     $('selSend').textContent = 'WhatsApp selected (' + Math.min(numbers, MAX_BATCH) + ')';
     $('selMail').hidden = !mailParties.length;
@@ -867,7 +902,7 @@
     if (!contacts.length) row.appendChild(el('span', 'muted small', 'No WhatsApp number yet.'));
     else if (p.overdue <= 0) row.appendChild(el('span', 'muted small', 'No overdue bills, so no reminder.'));
     else {
-      var text = reminderText(p);
+      var text = reminderText(p, false);
       contacts.forEach(function (c, i) {
         var a = el('a', 'wa-chip'); a.href = waLink(c.d, text); a.target = 'whatsapp_web'; a.rel = 'noopener noreferrer';
         a.title = 'Send the reminder to ' + (c.name ? c.name + ' ' : '') + '+' + c.d;
@@ -875,6 +910,12 @@
         a.appendChild(el('b', '', String(i + 1)));
         if (c.name) a.appendChild(el('span', 'wa-name', c.name));
         a.appendChild(el('span', '', showPhone(c.d)));
+        // With the extension (2.4) the click sends the short message and the PDF. Without it, the link sends the text only.
+        a.addEventListener('click', function (e) {
+          if (!pdfCapable()) return;
+          e.preventDefault();
+          sendQueue(itemsFor([p]).filter(function (it) { return it.phone === c.d; }));
+        });
         row.appendChild(a);
       });
       if (contacts.length > 1) {

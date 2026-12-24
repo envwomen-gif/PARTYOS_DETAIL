@@ -71,7 +71,7 @@ Numbers come from the tab **Whatsapp**: `Party | Whatsapp 1 … Whatsapp 10`. Th
 
 - **Party panel:** one button for each number (1 to 10). A button opens WhatsApp Web with the reminder. **WhatsApp all** sends to all numbers of the party, one by one.
 - **Main list:** select parties with the check boxes, then press **WhatsApp selected**. The message goes to all numbers of each selected party. Only parties with an overdue amount and a number can be selected.
-- Bulk sending needs the Chrome extension in `extension/` (version 2.3, also at `/wa-extension.zip`). Install it in `chrome://extensions` (Developer mode > Load unpacked), then reload the dashboard. WhatsApp Web must be logged in. Press **Start sending** in the WhatsApp tab. The extension sends at most 100 messages in one run, with a pause of 10 to 25 seconds between messages.
+- Bulk sending needs the Chrome extension in `extension/` (version 2.4, also at `/wa-extension.zip`). Install it in `chrome://extensions` (Developer mode > Load unpacked), then reload the dashboard. WhatsApp Web must be logged in. Press **Start sending** in the WhatsApp tab. The extension sends at most 100 messages in one run, with a pause of 10 to 25 seconds between messages.
 
 ## Notifications at 10:00 and 16:00 (India time)
 
@@ -112,3 +112,8 @@ To turn this on, update the Apps Script once:
 ## Statement PDF
 
 `/api/statement?party=NAME` makes the outstanding report of one party as a PDF (same layout as the accounts software report). The company header is in `api/_statement.js` (`COMPANY`). The bank line comes from the Vercel variable `STATEMENT_BANK` (it is not kept in the code). The party panel has **Open statement (PDF)**. Emails attach this PDF.
+
+## WhatsApp message and PDF
+
+The WhatsApp message is short (amount, number of bills, oldest days, a request to pay). With extension version 2.4 the extension opens each chat, attaches the statement PDF of the party and sends the message as the caption of the PDF. With an older extension, or when you use the plain link, only the text is sent, with the three oldest bills in it.
+If the PDF cannot be attached, that message is marked as failed and **nothing is sent** for that number.

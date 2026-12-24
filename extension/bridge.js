@@ -12,6 +12,7 @@
 
   var KEY = 'mis_wa';
   var MAX_ITEMS = 300;
+  var MAX_PDF_B64 = 700000;            // about 500 KB of PDF per message
   var peers = [];                      // dialog windows that sent a ping
 
   function send(target, message) {
@@ -29,13 +30,22 @@
 
       if (!/^\d{11,15}$/.test(phone) || !text || text.length > 4000) return;
 
-      out.push({
+      var entry = {
         name: String(item.name || '').slice(0, 200),
         phone: phone,
         text: text,
         state: 'queued',
         note: ''
-      });
+      };
+
+      // Optional statement PDF: { name, data } with the file as base64 text.
+      var pdf = item && item.pdf;
+
+      if (pdf && typeof pdf.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(pdf.data) && pdf.data.length <= MAX_PDF_B64) {
+        entry.pdf = { name: String(pdf.name || 'statement.pdf').replace(/[^\w.\- ]+/g, '_').slice(0, 100), data: pdf.data };
+      }
+
+      out.push(entry);
     });
 
     return out;

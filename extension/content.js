@@ -61,8 +61,9 @@
   }
 
   function urlFor(item) {
-    return 'https://web.whatsapp.com/send?phone=' + item.phone +
-      '&text=' + encodeURIComponent(item.text);
+    var base = 'https://web.whatsapp.com/send?phone=' + item.phone;
+    // With a PDF the message is typed later as the caption of the file.
+    return item.pdf ? base : base + '&text=' + encodeURIComponent(item.text);
   }
 
   /* ---------- page helpers ---------- */
@@ -84,6 +85,85 @@
     }
 
     return node ? (node.closest('button, [role="button"]') || node.parentElement || node) : null;
+  }
+
+  function composeBox() {
+    return document.querySelector('footer [contenteditable="true"], [contenteditable="true"][role="textbox"]');
+  }
+
+  function toFile(pdf) {
+    var bin = atob(pdf.data), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new File([bytes], pdf.name || 'statement.pdf', { type: 'application/pdf' });
+  }
+
+  /** The caption field of the file preview: not the normal message box. */
+  function captionBox() {
+    var main = composeBox();
+    var list = Array.prototype.slice.call(document.querySelectorAll('[contenteditable="true"]'))
+      .filter(function (n) { return n !== main; });
+    var labelled = list.filter(function (n) { return /caption/i.test(n.getAttribute('aria-label') || n.getAttribute('data-tab') || ''); });
+    var inDialog = list.filter(function (n) { return n.closest('[role="dialog"]'); });
+    return labelled[0] || inDialog[inDialog.length - 1] || list[list.length - 1] || null;
+  }
+
+  /**
+   * Pastes the PDF into the chat, then types the message as the caption.
+   * Returns null when the preview with the caption is ready, or a failure result.
+   */
+  async function attachPdf(item) {
+    var t0 = Date.now(), box = null;
+
+    while (Date.now() - t0 < CFG.OPEN_TIMEOUT) {
+      if (!(await isRunning())) return { state: 'aborted' };
+      if (invalidNumberShown()) return { state: 'invalid', note: 'Number is not on WhatsApp.' };
+
+      box = composeBox();
+      if (box) break;
+
+      await sleep(500);
+    }
+
+    if (!box) return { state: 'failed', note: 'Message box not found. Is WhatsApp logged in?' };
+
+    await sleep(CFG.FIRST_WAIT);
+    box.focus();
+
+    var data = new DataTransfer();
+    data.items.add(toFile(item.pdf));
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+
+    // The preview shows a Send button when the file is accepted.
+    var t1 = Date.now();
+    while (Date.now() - t1 < 15000 && !findSendTarget()) await sleep(300);
+    if (!findSendTarget()) return { state: 'failed', note: 'The PDF could not be attached. Nothing was sent.' };
+
+    await sleep(800);
+    var cap = captionBox();
+    if (!cap) return { state: 'failed', note: 'Caption field not found. Nothing was sent.' };
+
+    // Line breaks become separate blocks in the editor, so the check ignores all white space.
+    var squash = function (t) { return String(t || '').replace(/\s+/g, ''); };
+    var probe = squash(item.text).slice(0, 25);
+    var typedOk = function () { return squash(cap.textContent).indexOf(probe) !== -1; };
+
+    // 1st way: type the text like the user. 2nd way: paste the text.
+    cap.focus();
+    document.execCommand('selectAll', false, null);
+    document.execCommand('insertText', false, item.text);
+    await sleep(300);
+
+    if (!typedOk()) {
+      var plain = new DataTransfer();
+      plain.setData('text/plain', item.text);
+      cap.focus();
+      cap.dispatchEvent(new ClipboardEvent('paste', { clipboardData: plain, bubbles: true, cancelable: true }));
+      await sleep(300);
+    }
+
+    if (!typedOk()) return { state: 'failed', note: 'The message could not be typed. Nothing was sent.' };
+
+    return null;
   }
 
   function invalidNumberShown() {
@@ -264,6 +344,15 @@
   async function openAndSend() {
     var target = null;
     var t0 = Date.now();
+
+    // Item with a PDF: attach the file and set the caption first. Then the Send button of the preview is pressed below.
+    var current = await load();
+    var item = current && current.items[current.index];
+
+    if (item && item.pdf) {
+      var failure = await attachPdf(item);
+      if (failure) return failure;
+    }
 
     while (Date.now() - t0 < CFG.OPEN_TIMEOUT) {
       if (!(await isRunning())) return { state: 'aborted' };
