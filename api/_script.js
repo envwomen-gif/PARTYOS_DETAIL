@@ -12,8 +12,31 @@ function readBody(req) {
   });
 }
 
+const MIN_VERSION = 2;
+let checkedAt = 0;
+
+/**
+ * The old script saves remarks in the wrong tab and ignores new fields. So before a save the web app is asked for its version
+ * (a GET). A good answer is remembered for 10 minutes.
+ */
+async function ensureScriptVersion() {
+  if (Date.now() - checkedAt < 600000) return;
+
+  const response = await fetch(process.env.REMARKS_WEBHOOK_URL, { redirect: 'follow' });
+  let out = null;
+  try { out = JSON.parse(await response.text()); } catch (e) { /* not JSON */ }
+
+  if (!out || !(out.v >= MIN_VERSION)) {
+    throw new Error('The Apps Script is an old version. Nothing was saved. Paste the new Remarks.gs and deploy a New version (see README).');
+  }
+
+  checkedAt = Date.now();
+}
+
 /** Sends one action to the Apps Script web app. Returns its JSON answer. */
 async function callScript(payload) {
+  await ensureScriptVersion();
+
   const response = await fetch(process.env.REMARKS_WEBHOOK_URL, {
     method: 'POST',
     redirect: 'follow',

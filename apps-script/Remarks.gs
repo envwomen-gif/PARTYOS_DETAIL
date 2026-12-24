@@ -12,6 +12,7 @@
  *     Put the same secret in Vercel as REMARKS_SECRET.
  */
 
+const SCRIPT_VERSION = 2;                         // the dashboard refuses to save when the script is older than this
 const REMARKS_TAB = 'Sales Remarks';              // sales remarks (the old name "Remarks" also works)
 const ACCOUNTS_TAB = 'Accounts Remarks';          // remarks of the accounts team
 const REMARKS_HEADERS = ['Time', 'ID', 'Key', 'Account', 'Doc No', 'Status', 'Remark', 'Follow-up', 'By', 'Edited', 'Deleted'];
@@ -48,7 +49,7 @@ function getRemarksSheet_(tab) {
 }
 
 function doGet() {
-  return json_({ ok: true, message: 'Remarks web app is running.' });
+  return json_({ ok: true, v: SCRIPT_VERSION, message: 'Remarks web app is running.' });
 }
 
 function nowText_() {
