@@ -723,13 +723,15 @@
   function todayIso() { return new Date(S.today * DAY).toISOString().slice(0, 10); }
 
   /** Same message as the Apps Script report: oldest bill first, at most 10 bills. */
-  function reminderText(part, withPdf) {
+  function reminderText(part, withPdf, link) {
     var p = findParty(part.k) || part;
     var bills = p.bills.filter(function (b) { return b.overdue; }).sort(function (a, b) { return b.n - a.n; });
     var total = bills.reduce(function (t, b) { return t + b.bal; }, 0);
     var lines = ['Dear ' + p.name + ',', '',
       'Your payment of Rs. ' + inr2.format(total) + ' is overdue (' + plural(bills.length, 'bill') + ', oldest ' + (bills[0] ? bills[0].n : 0) + ' days).'];
-    if (withPdf) {
+    if (link) {
+      lines.push('Statement (PDF): ' + link);
+    } else if (withPdf) {
       lines.push('Please see the attached statement.');
     } else {
       // No PDF: the three oldest bills are in the text.
@@ -740,6 +742,27 @@
       'After payment, send the details (UTR / cheque no.) here. If you already paid, please ignore this message.');
     if (SIGNATURE) lines.push('', 'Thank you,', SIGNATURE);
     return lines.join('\n');
+  }
+
+  /**
+   * No extension: the PDF is saved in Google Drive and the message holds a link to it.
+   * The WhatsApp tab is opened first (inside the click), because a browser blocks a window that opens later.
+   */
+  function sendWithLink(p, c) {
+    var win = window.open('about:blank', 'whatsapp_web');
+    var open = function (text) { var url = waLink(c.d, text); if (win) win.location.href = url; else window.location.href = url; };
+
+    if (!roleBy()) { banner('Choose your role at the top of the page first. The message was opened without the PDF link.', true); open(reminderText(p, false)); return; }
+    banner('Preparing the statement link…', false);
+
+    fetch('/api/statement-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ party: p.name, by: roleBy() }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.j || !res.j.ok) throw new Error((res.j && res.j.error) || 'The link could not be made.');
+        open(reminderText(p, false, res.j.url));
+        banner('The message has a link to the statement PDF. The link works for ' + res.j.days + ' days. Press Send in WhatsApp. For the PDF as a file, install the extension 2.4 (/wa-extension.zip).', false);
+      })
+      .catch(function (err) { open(reminderText(p, false)); banner('The PDF link was not made, so the text has the three oldest bills. ' + err.message, true); });
   }
 
   /** The extension can attach the PDF from version 2.4. */
@@ -912,19 +935,16 @@
         a.appendChild(el('span', '', showPhone(c.d)));
         // With the extension (2.4) the click sends the short message and the PDF. Without it, the link sends the text only.
         a.addEventListener('click', function (e) {
-          if (!pdfCapable()) {
-            banner('Only the text goes to WhatsApp. The PDF needs the extension version 2.4. Download it: /wa-extension.zip, then remove the old one in chrome://extensions and load the new folder.', true);
-            return;
-          }
           e.preventDefault();
+          if (!pdfCapable()) { sendWithLink(p, c); return; }
           sendQueue(itemsFor([p]).filter(function (it) { return it.phone === c.d; }));
         });
         row.appendChild(a);
       });
       if (!pdfCapable()) {
         var warn = el('span', 'wa-warn');
-        warn.appendChild(document.createTextNode(S.ext ? 'Your extension is version ' + S.extVersion + '. The PDF is not sent. ' : 'The PDF is sent only with the extension. '));
-        var dl = el('a', '', 'Install version 2.4'); dl.href = '/wa-extension.zip'; dl.download = 'wa-extension.zip';
+        warn.appendChild(document.createTextNode((S.ext ? 'Your extension is version ' + S.extVersion + '. ' : 'No extension. ') + 'The message gets a link to the PDF. To send the PDF as a file: '));
+        var dl = el('a', '', 'install extension 2.4'); dl.href = '/wa-extension.zip'; dl.download = 'wa-extension.zip';
         warn.appendChild(dl); row.appendChild(warn);
       }
       if (contacts.length > 1) {

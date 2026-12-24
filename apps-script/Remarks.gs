@@ -12,7 +12,7 @@
  *     Put the same secret in Vercel as REMARKS_SECRET.
  */
 
-const SCRIPT_VERSION = 4;                         // the dashboard refuses to save when the script is older than this
+const SCRIPT_VERSION = 5;                         // the dashboard refuses to save when the script is older than this
 const REMARKS_TAB = 'Sales Remarks';              // sales remarks (the old name "Remarks" also works)
 const ACCOUNTS_TAB = 'Accounts Remarks';          // remarks of the accounts team
 const REMARKS_HEADERS = ['Time', 'ID', 'Key', 'Account', 'Doc No', 'Status', 'Remark', 'Follow-up', 'By', 'Edited', 'Deleted'];
@@ -95,6 +95,7 @@ function doPost(e) {
     if (action === 'wa_save') return json_(saveWhatsapp_(body));
     if (action === 'mail_quota') return json_({ ok: true, remaining: MailApp.getRemainingDailyQuota() });
     if (action === 'send_mail') return json_(sendMail_(body));
+    if (action === 'statement_link') return json_(statementLink_(body));
 
     const sheet = getRemarksSheet_(body.kind === 'accounts' ? ACCOUNTS_TAB : REMARKS_TAB);
     const time = nowText_();
@@ -262,4 +263,48 @@ function sendMail_(body) {
     .setValues([[nowText_(), text_(body.party), to.join(', '), text_(body.subject), text_(body.by), file && file.data ? text_(file.name) : '']]);
 
   return { ok: true, remaining: remaining - to.length };
+}
+
+
+// ---------------------------------------------------------------------------
+// Statement link (WhatsApp without the extension).
+// The dashboard sends: { action: 'statement_link', attachment: { name, data }, by }
+// The PDF is saved in the Drive folder "Party statements" of the account that owns this script.
+// The file is shared as "Anyone with the link can view" and moved to the trash after STATEMENT_KEEP_DAYS days.
+// The first time, Google asks you to allow access to Drive. Deploy a New version after you paste this code.
+// ---------------------------------------------------------------------------
+
+const STATEMENT_FOLDER = 'Party statements';
+const STATEMENT_KEEP_DAYS = 7;
+
+function statementFolder_() {
+  const found = DriveApp.getFoldersByName(STATEMENT_FOLDER);
+  return found.hasNext() ? found.next() : DriveApp.createFolder(STATEMENT_FOLDER);
+}
+
+function statementLink_(body) {
+  const file = body.attachment;
+  if (!file || !file.data) return { ok: false, error: 'No PDF.' };
+
+  const folder = statementFolder_();
+
+  // Remove old statements first.
+  const cutoff = Date.now() - STATEMENT_KEEP_DAYS * 24 * 3600 * 1000;
+  const old = folder.getFiles();
+  while (old.hasNext()) {
+    const f = old.next();
+    if (f.getDateCreated().getTime() < cutoff) f.setTrashed(true);
+  }
+
+  const blob = Utilities.newBlob(Utilities.base64Decode(file.data), 'application/pdf', String(file.name || 'statement.pdf'));
+  const created = folder.createFile(blob);
+
+  try {
+    created.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (error) {
+    created.setTrashed(true);
+    return { ok: false, error: 'Drive does not allow link sharing for this account. Ask the Google Workspace admin.' };
+  }
+
+  return { ok: true, url: created.getUrl(), days: STATEMENT_KEEP_DAYS };
 }

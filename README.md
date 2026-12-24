@@ -107,7 +107,7 @@ To turn this on, update the Apps Script once:
 - **Write reminder email** (party panel) opens a window with a draft. You can edit it, then **Send now**, **Open in Gmail** or **Open in mail app**.
 - Select parties in the list, then **Email selected (N)** sends one email per party, one by one (maximum 100 per run). The window shows a preview and the number of emails left today.
 - Emails are sent from the Google account that owns the Apps Script. Each email is written in the tab `Email Log`. The server only sends to the addresses of that party in the Data tab.
-- Update the Apps Script (`apps-script/Remarks.gs`, version 4) and deploy a **New version**. Google asks once to allow "Send email as you". Check: `/api/remarks?check=1` must show version 4.
+- Update the Apps Script (`apps-script/Remarks.gs`, version 5) and deploy a **New version**. Google asks once to allow "Send email as you". Check: `/api/remarks?check=1` must show version 5.
 
 ## Statement PDF
 
@@ -117,3 +117,7 @@ To turn this on, update the Apps Script once:
 
 The WhatsApp message is short (amount, number of bills, oldest days, a request to pay). With extension version 2.4 the extension opens each chat, attaches the statement PDF of the party and sends the message as the caption of the PDF. With an older extension, or when you use the plain link, only the text is sent, with the three oldest bills in it.
 If the PDF cannot be attached, that message is marked as failed and **nothing is sent** for that number.
+
+### Without the extension
+
+A click on a number chip saves the statement PDF in the Google Drive folder `Party statements` (through the Apps Script, version 5) and opens WhatsApp Web with the short message and the link. Anyone with the link can open the PDF. Files are moved to the trash after 7 days. The first time, Google asks to allow Drive access to the script. A web page cannot attach a file in WhatsApp Web by itself; for the file as an attachment, use the extension 2.4.
