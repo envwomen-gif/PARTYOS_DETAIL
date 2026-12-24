@@ -11,7 +11,7 @@
   var DISCOUNT_REF = /^\s*(TD|DTP|DIS)/i;
   var BUCKETS = [
     { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
-    { id: 'b60', label: 'Up to 60 days', min: -Infinity, max: 60, tone: '#c9822b' },
+    { id: 'b60', label: '31 – 60 days', min: -Infinity, max: 60, tone: '#c9822b' },
     { id: 'b90', label: '61 – 90 days', min: 61, max: 90, tone: '#d4572f' },
     { id: 'b180', label: '91 – 180 days', min: 91, max: 180, tone: '#c4262e' },
     { id: 'b360', label: '181 – 360 days', min: 181, max: 360, tone: '#a3151f' },
