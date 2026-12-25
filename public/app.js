@@ -24,7 +24,7 @@
   var S = {
     rows: [], remarks: [], acc: [], role: localStorage.getItem('partyos.role') || '', configured: true, fetchedAt: 0,
     mode: 'work', card: '', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
-    overdueOnly: true, followOnly: false, noWa: false,
+    overdueOnly: true, followOnly: false, noWa: false, noMail: false,
     f: { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' },
     sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
     wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
@@ -235,6 +235,14 @@
     var latest = latestRemarks();
     S.latest = latest;
 
+    // Accounts remarks of each party: any, and added today.
+    var accInfo = {}, todayStr = todayIso();
+    S.acc.forEach(function (r) {
+      var k = r.account.trim().toUpperCase(), i = accInfo[k] || (accInfo[k] = {});
+      i.has = true;
+      if (r.time.slice(0, 10) === todayStr || (r.edited && r.edited.slice(0, 10) === todayStr)) i.today = true;
+    });
+
     var q = S.q.trim().toLowerCase();
     var parties = buildParties(rows).filter(function (p) {
       if (S.overdueOnly && p.overdue <= 0) return false;
@@ -243,11 +251,22 @@
       if (S.f.minOd !== '' && p.overdue < Number(S.f.minOd)) return false;
       var lr = latest.byParty[p.k];
       if (S.f.rstat === '__none' ? lr : (S.f.rstat && !(lr && lr.status === S.f.rstat))) return false;
-      if (S.f.ract === 'today' && !latest.done[p.k]) return false;
-      if (S.f.ract === 'notoday' && latest.done[p.k]) return false;
-      if (S.f.acc) {
-        var wait = requestsOf(p.k).filter(function (x) { return x.waiting; });
-        if (S.f.acc === 'any' ? !wait.length : !wait.some(function (x) { return x.assign === S.f.acc; })) return false;
+      if (S.noMail && partyEmails(p).length) return false;                // only parties with no email address
+      if (S.f.ract) {                                                      // sales remark and follow-up
+        var lr2 = latest.byParty[p.k], fu = lr2 && lr2.followup ? dayNum(lr2.followup) : null;
+        var okS = { none: !lr2, today: !!latest.done[p.k], notoday: !latest.done[p.k],
+          due: followDue(lr2), later: fu != null && fu > S.today, nodate: !!lr2 && !lr2.followup }[S.f.ract];
+        if (!okS) return false;
+      }
+      if (S.f.acc) {                                                       // accounts check and remark
+        var reqs = requestsOf(p.k), wait = reqs.filter(function (x) { return x.waiting; }), pa = accInfo[p.k] || {};
+        var okA = S.f.acc === 'any' ? wait.length > 0
+          : S.f.acc === 'answered' ? reqs.length > 0 && !wait.length
+          : S.f.acc === 'hasacc' ? !!pa.has
+          : S.f.acc === 'accToday' ? !!pa.today
+          : S.f.acc === 'noacc' ? !pa.has
+          : wait.some(function (x) { return x.assign === S.f.acc; });
+        if (!okA) return false;
       }
       if (q) {
         var hay = (p.name + ' ' + p.city + ' ' + p.state + ' ' + p.area + ' ' + p.agent).toLowerCase();
@@ -1280,14 +1299,14 @@
 
   /** Put every control back to the state that S holds. */
   function syncControls() {
-    $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fFollow').checked = S.followOnly; $('fWa').checked = S.noWa;
+    $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fWa').checked = S.noWa; $('fMail').checked = S.noMail;
     $('fAge').value = S.bucket;
     $('fDaysMin').value = S.f.dMin; $('fDaysMax').value = S.f.dMax; $('fDueFrom').value = S.f.dueFrom; $('fDueTo').value = S.f.dueTo;
     $('fMinOd').value = S.f.minOd; $('fRact').value = S.f.ract; $('fAcc').value = S.f.acc; $('fRef').value = S.f.ref;
   }
   function resetFilters() {
     S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null;
-    S.overdueOnly = true; S.followOnly = false; S.noWa = false; S.page = 0;
+    S.overdueOnly = true; S.followOnly = false; S.noWa = false; S.noMail = false; S.page = 0;
     S.f = { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' };
     fillFilters(); syncControls(); update();
   }
@@ -1315,7 +1334,7 @@
 
   function clickCard(id, wasOn) {
     S.page = 0;
-    if (id === 'follow') { S.followOnly = !wasOn; $('fFollow').checked = S.followOnly; }
+    if (id === 'follow') { S.followOnly = !wasOn; }
     else if (id === 'total' || id === 'net') { S.card = ''; }
     else S.card = wasOn ? '' : id;
     syncOverdueOnly();
@@ -1343,8 +1362,10 @@
     if (f.dueFrom || f.dueTo) parts.push('Due: ' + (f.dueFrom || '…') + ' to ' + (f.dueTo || '…'));
     if (f.minOd !== '') parts.push('Overdue ≥ ₹' + f.minOd);
     if (f.rstat) parts.push('Remark: ' + (f.rstat === '__none' ? 'none yet' : f.rstat));
-    if (f.acc) parts.push(f.acc === 'any' ? 'Waiting for accounts' : 'Waiting for ' + f.acc);
-    if (f.ract) parts.push(f.ract === 'today' ? 'Remark today' : 'No remark today');
+    if (f.acc) parts.push('Accounts: ' + ({ any: 'waiting (all)', answered: 'sent and answered', hasacc: 'remark added', accToday: 'remark added today', noacc: 'no remark yet' }[f.acc] || 'waiting for ' + f.acc));
+    if (f.ract) parts.push('Sales: ' + { none: 'no remark yet', today: 'remark added today', notoday: 'no remark today', due: 'follow-up due', later: 'follow-up in the future', nodate: 'remark without follow-up date' }[f.ract]);
+    if (S.followOnly) parts.push('Follow-up due');
+    if (S.noMail) parts.push('No email address');
     if (S.noWa) parts.push('No number in the Whatsapp tab');
     $('fAge').value = S.bucket;
     box.hidden = parts.length === 0;
@@ -1428,7 +1449,7 @@
     $('fState').addEventListener('change', function () { S.state = this.value; S.city = ''; S.page = 0; fillFilters(); update(); });
     $('fCity').addEventListener('change', function () { S.city = this.value; S.page = 0; update(); });
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
-    $('fFollow').addEventListener('change', function () { S.followOnly = this.checked; S.page = 0; compute(); renderTable(); });
+    $('fMail').addEventListener('change', function () { S.noMail = this.checked; S.page = 0; update(); });
     $('clear').addEventListener('click', resetFilters);
     $('fWa').addEventListener('change', function () { S.noWa = this.checked; S.page = 0; update(); });
     $('fAge').addEventListener('change', function () { setBucket(this.value); });

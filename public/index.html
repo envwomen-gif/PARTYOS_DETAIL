@@ -80,8 +80,8 @@
     <div class="fgroup">
       <span class="flabel">Status</span>
       <label class="chip"><input type="checkbox" id="fOverdue" checked> Overdue only</label>
-      <label class="chip"><input type="checkbox" id="fFollow"> Follow-up due</label>
       <label class="chip" title="Shows parties that have no number at all in the Whatsapp tab."><input type="checkbox" id="fWa"> Does not have WhatsApp number</label>
+      <label class="chip" title="Shows parties that have no email address in the Data tab (columns V and W)."><input type="checkbox" id="fMail"> Does not have email</label>
     </div>
 
     <div class="fgroup">
@@ -124,21 +124,30 @@
     </div>
 
     <div class="fgroup">
-      <label class="flabel" for="fRstat">Latest remark status</label>
+      <span class="flabel">Follow-up details</span>
+      <label class="flabel sub" for="fRstat">Sales: latest remark status</label>
       <select id="fRstat"><option value="">Any</option><option value="__none">No remark yet</option></select>
-      <label class="flabel" for="fRact">Remark activity</label>
+      <label class="flabel sub" for="fRact">Sales: remark and follow-up</label>
       <select id="fRact">
         <option value="">Any</option>
+        <option value="none">No sales remark yet</option>
         <option value="today">Remark added today</option>
         <option value="notoday">No remark today</option>
+        <option value="due">Follow-up due (today or earlier)</option>
+        <option value="later">Follow-up in the future</option>
+        <option value="nodate">Remark without follow-up date</option>
       </select>
-      <label class="flabel" for="fAcc">Accounts check</label>
+      <label class="flabel sub" for="fAcc">Accounts: check and remark</label>
       <select id="fAcc">
         <option value="">Any</option>
         <option value="any">Waiting for accounts (all)</option>
         <option value="Namita">Waiting for Namita</option>
         <option value="Sanika">Waiting for Sanika</option>
         <option value="Anisha">Waiting for Anisha</option>
+        <option value="answered">Sent to accounts and answered</option>
+        <option value="hasacc">Accounts remark added</option>
+        <option value="accToday">Accounts remark added today</option>
+        <option value="noacc">No accounts remark yet</option>
       </select>
     </div>
   </aside>
