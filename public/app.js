@@ -801,21 +801,7 @@
     return out.slice(0, 10);
   }
   /** True when the "Whatsapp" tab has a valid number for the party (the Data columns S, T, U do not count). */
-  function inWhatsappTab(p) {
-    var common = S.waCommon || {};
-    return (S.wa[p.k] || []).some(function (c) { var d = normPhone(c.num); return !!d && !common[d]; });
-  }
-  /** Numbers that sit on many parties (for example the company's own numbers). They are not a number of the party. */
-  function findCommonNumbers() {
-    var count = {};
-    Object.keys(S.wa).forEach(function (k) {
-      var seen = {};
-      S.wa[k].forEach(function (c) { var d = normPhone(c.num); if (d && !seen[d]) { seen[d] = 1; count[d] = (count[d] || 0) + 1; } });
-    });
-    var out = {};
-    Object.keys(count).forEach(function (d) { if (count[d] >= 20) out[d] = 1; });
-    return out;
-  }
+  function inWhatsappTab(p) { return (S.wa[p.k] || []).some(function (c) { return !!normPhone(c.num); }); }
   function partyNumbers(p) { return partyContacts(p).map(function (c) { return c.d; }); }
 
   /* An edit is kept for 3 minutes in this browser, because the sheet feed can be a few seconds late. */
@@ -1359,7 +1345,7 @@
     if (f.rstat) parts.push('Remark: ' + (f.rstat === '__none' ? 'none yet' : f.rstat));
     if (f.acc) parts.push(f.acc === 'any' ? 'Waiting for accounts' : 'Waiting for ' + f.acc);
     if (f.ract) parts.push(f.ract === 'today' ? 'Remark today' : 'No remark today');
-    if (S.noWa) parts.push('No own WhatsApp number');
+    if (S.noWa) parts.push('No number in the Whatsapp tab');
     $('fAge').value = S.bucket;
     box.hidden = parts.length === 0;
     box.textContent = '';
@@ -1396,7 +1382,6 @@
         S.wa[String(it.n).replace(/\s+/g, ' ').trim().toUpperCase()] = it.c || (it.p || []).map(function (n) { return { name: '', num: n }; });
       });
       S.waConfigured = res[2].configured !== false;
-      S.waCommon = findCommonNumbers();
       applyWaLocal();                                              // keep a fresh edit visible while the sheet catches up
       S.rows = res[0].rows; S.fetchedAt = res[0].fetchedAt;
       prepare(S.rows);
