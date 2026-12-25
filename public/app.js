@@ -24,7 +24,7 @@
   var S = {
     rows: [], remarks: [], acc: [], role: localStorage.getItem('partyos.role') || '', configured: true, fetchedAt: 0,
     mode: 'work', card: '', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
-    overdueOnly: true, followOnly: false, waOnly: false,
+    overdueOnly: true, followOnly: false, noWa: false,
     f: { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' },
     sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
     wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
@@ -239,7 +239,7 @@
     var parties = buildParties(rows).filter(function (p) {
       if (S.overdueOnly && p.overdue <= 0) return false;
       if (S.followOnly && !followDue(latest.byParty[p.k])) return false;
-      if (S.waOnly && !partyNumbers(p).length) return false;
+      if (S.noWa && inWhatsappTab(p)) return false;                       // only parties with no number in the "Whatsapp" tab
       if (S.f.minOd !== '' && p.overdue < Number(S.f.minOd)) return false;
       var lr = latest.byParty[p.k];
       if (S.f.rstat === '__none' ? lr : (S.f.rstat && !(lr && lr.status === S.f.rstat))) return false;
@@ -800,6 +800,22 @@
     if (!out.length) phones(p).forEach(function (d) { if (!seen[d]) { seen[d] = 1; out.push({ name: '', d: d, num: showPhone(d) }); } });
     return out.slice(0, 10);
   }
+  /** True when the "Whatsapp" tab has a valid number for the party (the Data columns S, T, U do not count). */
+  function inWhatsappTab(p) {
+    var common = S.waCommon || {};
+    return (S.wa[p.k] || []).some(function (c) { var d = normPhone(c.num); return !!d && !common[d]; });
+  }
+  /** Numbers that sit on many parties (for example the company's own numbers). They are not a number of the party. */
+  function findCommonNumbers() {
+    var count = {};
+    Object.keys(S.wa).forEach(function (k) {
+      var seen = {};
+      S.wa[k].forEach(function (c) { var d = normPhone(c.num); if (d && !seen[d]) { seen[d] = 1; count[d] = (count[d] || 0) + 1; } });
+    });
+    var out = {};
+    Object.keys(count).forEach(function (d) { if (count[d] >= 20) out[d] = 1; });
+    return out;
+  }
   function partyNumbers(p) { return partyContacts(p).map(function (c) { return c.d; }); }
 
   /* An edit is kept for 3 minutes in this browser, because the sheet feed can be a few seconds late. */
@@ -1278,14 +1294,14 @@
 
   /** Put every control back to the state that S holds. */
   function syncControls() {
-    $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fFollow').checked = S.followOnly; $('fWa').checked = S.waOnly;
+    $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fFollow').checked = S.followOnly; $('fWa').checked = S.noWa;
     $('fAge').value = S.bucket;
     $('fDaysMin').value = S.f.dMin; $('fDaysMax').value = S.f.dMax; $('fDueFrom').value = S.f.dueFrom; $('fDueTo').value = S.f.dueTo;
     $('fMinOd').value = S.f.minOd; $('fRact').value = S.f.ract; $('fAcc').value = S.f.acc; $('fRef').value = S.f.ref;
   }
   function resetFilters() {
     S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null;
-    S.overdueOnly = true; S.followOnly = false; S.waOnly = false; S.page = 0;
+    S.overdueOnly = true; S.followOnly = false; S.noWa = false; S.page = 0;
     S.f = { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' };
     fillFilters(); syncControls(); update();
   }
@@ -1343,7 +1359,7 @@
     if (f.rstat) parts.push('Remark: ' + (f.rstat === '__none' ? 'none yet' : f.rstat));
     if (f.acc) parts.push(f.acc === 'any' ? 'Waiting for accounts' : 'Waiting for ' + f.acc);
     if (f.ract) parts.push(f.ract === 'today' ? 'Remark today' : 'No remark today');
-    if (S.waOnly) parts.push('Has WhatsApp number');
+    if (S.noWa) parts.push('No own WhatsApp number');
     $('fAge').value = S.bucket;
     box.hidden = parts.length === 0;
     box.textContent = '';
@@ -1380,6 +1396,7 @@
         S.wa[String(it.n).replace(/\s+/g, ' ').trim().toUpperCase()] = it.c || (it.p || []).map(function (n) { return { name: '', num: n }; });
       });
       S.waConfigured = res[2].configured !== false;
+      S.waCommon = findCommonNumbers();
       applyWaLocal();                                              // keep a fresh edit visible while the sheet catches up
       S.rows = res[0].rows; S.fetchedAt = res[0].fetchedAt;
       prepare(S.rows);
@@ -1428,7 +1445,7 @@
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('fFollow').addEventListener('change', function () { S.followOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('clear').addEventListener('click', resetFilters);
-    $('fWa').addEventListener('change', function () { S.waOnly = this.checked; S.page = 0; update(); });
+    $('fWa').addEventListener('change', function () { S.noWa = this.checked; S.page = 0; update(); });
     $('fAge').addEventListener('change', function () { setBucket(this.value); });
     var bindF = function (id, key, ev) {
       $(id).addEventListener(ev || 'change', function () { S.f[key] = this.value; S.page = 0; update(); });
