@@ -8,7 +8,7 @@
   var SIGNATURE = 'Accounts Department';
   var APP = 'mis-overdue-wa';
   var STATUSES = ['Note', 'Called', 'Promise to pay', 'No response', 'Dispute', 'Escalated', 'Payment received'];
-  var DISCOUNT_REF = /^\s*(TD|DTP|DIS)/i;
+  var DISCOUNT_REF = /^\s*(TD|DIS)/i;                       // Ref. No. that starts with TD or DIS
   var BUCKETS = [
     { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
     { id: 'b60', label: '31 – 60 days', min: -Infinity, max: 60, tone: '#c9822b' },
@@ -219,7 +219,7 @@
     var dMin = f.dMin === '' ? null : Number(f.dMin), dMax = f.dMax === '' ? null : Number(f.dMax);
     rows = rows.filter(function (r) {
       if (f.doc && r.t !== f.doc) return false;
-      if (f.ref) { var isD = DISCOUNT_REF.test(r.r || ''); if (f.ref === 'OTHER' ? isD : !new RegExp('^\\s*' + f.ref, 'i').test(r.r || '')) return false; }
+      if (f.ref) { var isD = DISCOUNT_REF.test(r.r || ''); if (f.ref === 'OTHER' ? isD : !isD) return false; }
       if (dMin != null && !(r.n >= dMin)) return false;
       if (dMax != null && !(r.n <= dMax)) return false;
       if (f.dueFrom && !(r.du && r.du >= f.dueFrom)) return false;
@@ -1336,7 +1336,7 @@
     if (S.city) parts.push('City: ' + S.city);
     var f = S.f;
     if (f.doc) parts.push('Type: ' + f.doc);
-    if (f.ref) parts.push('Ref: ' + (f.ref === 'OTHER' ? 'other' : f.ref));
+    if (f.ref) parts.push('Ref: ' + (f.ref === 'OTHER' ? 'Other' : 'TD / DIS'));
     if (f.dMin !== '' || f.dMax !== '') parts.push('Days: ' + (f.dMin !== '' ? f.dMin : '0') + '–' + (f.dMax !== '' ? f.dMax : 'any'));
     if (f.dueFrom || f.dueTo) parts.push('Due: ' + (f.dueFrom || '…') + ' to ' + (f.dueTo || '…'));
     if (f.minOd !== '') parts.push('Overdue ≥ ₹' + f.minOd);
