@@ -22,12 +22,14 @@ module.exports = async function handler(req, res) {
     }
     const body = await readBody(req);
     if (req.method === 'POST') {
-      const out = await push.addSubscription(body.subscription);
-      // A new device gets one message at once, so the user sees that it works.
+      const out = await push.addSubscription(body.subscription, body.role);
+      // A device gets one message at once when it is new, or when it gets its first role, so the user sees that it works.
       let welcome = null;
-      if (out.isNew) {
-        try { welcome = await push.sendAll({ subs: [out.sub] }, await push.welcomeMessage()); }
-        catch (e) { welcome = { error: e.message || String(e) }; }
+      if (out.isNew || out.firstRole) {
+        try {
+          const message = await push.welcomeMessage(out.sub.role);
+          welcome = message ? await push.sendTo([out.sub], message) : { skipped: 'no role' };
+        } catch (e) { welcome = { error: e.message || String(e) }; }
         console.log('welcome', JSON.stringify(welcome));
       }
       return send(res, 200, { ok: true, devices: out.count, welcome });

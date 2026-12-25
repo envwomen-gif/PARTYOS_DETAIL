@@ -1443,6 +1443,10 @@
     roleSel.addEventListener('change', function () {
       S.role = this.value; localStorage.setItem('partyos.role', S.role); this.classList.toggle('unset', !S.role);
       S.editId = null; setMode(defaultMode());
+      // The bell, the corner popups and the desktop popups follow the role.
+      try { localStorage.removeItem(ALERT_KEY); } catch (err) { /* storage blocked */ }
+      checkAlerts();
+      if (desktopOk() && !pushOff()) subscribePush(false);
       var op = S.open && findParty(S.open); if (op) renderDrawer(op);
       update();
     });
@@ -1481,16 +1485,33 @@
   var ALERT_KEY = 'partyos.alerts', CHECK_EVERY = 15 * 60 * 1000;
   var swReg = null, installEvent = null;
 
+  function isAccountsRole() { return ACCOUNTS_TEAM.indexOf(S.role) !== -1; }
+
+  /**
+   * The list for the bell and the popups.
+   * Sales and Admin: parties with red days (TD / DIS 30+ days, other 60+ days) or a follow-up due.
+   * An accounts person: only the parties that sales sent to that person and that are still waiting.
+   */
   function redParties() {
-    return buildParties(S.rows).filter(function (p) { return p.red; }).map(function (p) {
+    var parties = buildParties(S.rows);
+    if (isAccountsRole()) {
+      return parties.map(function (p) {
+        var w = requestsOf(p.k).filter(function (x) { return x.waiting && x.assign === S.role; });
+        if (!w.length) return null;
+        return { k: p.k, name: p.name, count: w.length, days: p.maxOd, amount: p.overdue, done: false, asked: w[0].req.by, text: w[0].req.remark, accounts: true };
+      }).filter(Boolean).sort(function (a, b) { return b.days - a.days; });
+    }
+    return parties.map(function (p) {
+      var fu = p.overdue > 0 && followDue(S.latest && S.latest.byParty[p.k]);
+      if (!p.red && !fu) return null;
       var reds = p.bills.filter(function (b) { return b.red; });
       return {
-        k: p.k, name: p.name, count: reds.length,
-        days: reds.reduce(function (m, b) { return Math.max(m, b.n || 0); }, 0),
-        amount: reds.reduce(function (t, b) { return t + b.bal; }, 0),
+        k: p.k, name: p.name, count: reds.length, fu: fu,
+        days: reds.length ? reds.reduce(function (m, b) { return Math.max(m, b.n || 0); }, 0) : p.maxOd,
+        amount: reds.length ? reds.reduce(function (t, b) { return t + b.bal; }, 0) : p.overdue,
         done: !!(S.latest && S.latest.done[p.k])          // a remark was added today
       };
-    }).sort(function (a, b) { return b.days - a.days; });
+    }).filter(Boolean).sort(function (a, b) { return b.days - a.days; });
   }
   function readAlertState() { try { return JSON.parse(localStorage.getItem(ALERT_KEY)) || null; } catch (e) { return null; } }
   function writeAlertState(v) { try { localStorage.setItem(ALERT_KEY, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } }
@@ -1538,11 +1559,11 @@
     added.forEach(function (p) { fresh[p.k] = 1; });
 
     if (cur.length && (!store || store.summary !== today)) {
-      announce('Red days: ' + plural(cur.length, 'party').replace('partys', 'parties'),
-        'Overdue in red: ' + compact(cur.reduce(function (t, p) { return t + p.amount; }, 0)) + '. Oldest: ' + names(cur, 3) + '.',
+      announce(isAccountsRole() ? plural(cur.length, 'party').replace('partys', 'parties') + ' wait for your check' : 'Follow-up: ' + plural(cur.length, 'party').replace('partys', 'parties'),
+        isAccountsRole() ? names(cur, 3) + '.' : 'Overdue: ' + compact(cur.reduce(function (t, p) { return t + p.amount; }, 0)) + '. Oldest: ' + names(cur, 3) + '.',
         cur[0].k, 'red-summary');
     } else if (added.length) {
-      announce(plural(added.length, 'party').replace('partys', 'parties') + ' now in red days', names(added, 4) + '.', added[0].k, 'red-new');
+      announce(plural(added.length, 'party').replace('partys', 'parties') + (isAccountsRole() ? ' now wait for your check' : ' now need a follow-up'), names(added, 4) + '.', added[0].k, 'red-new');
     }
     S.alerts = { list: cur, doneCount: all.length - cur.length, fresh: fresh };
     writeAlertState({ keys: curKeys, summary: cur.length ? today : (store && store.summary) || '', fresh: Object.keys(fresh) });
@@ -1552,14 +1573,17 @@
   function renderBell() {
     var a = S.alerts || { list: [], fresh: {} }, n = Object.keys(a.fresh).length, b = $('bellBadge');
     b.hidden = n === 0; b.textContent = n > 9 ? '9+' : String(n);
-    $('bell').title = a.list.length + ' parties with red days' + (n ? ' (' + n + ' new)' : '');
+    $('bell').title = a.list.length + (isAccountsRole() ? ' parties wait for your check' : ' parties to follow up') + (n ? ' (' + n + ' new)' : '');
     if (!$('alerts').hidden) renderAlertsPanel();
   }
 
   function renderAlertsPanel() {
     var a = S.alerts || { list: [], fresh: {} };
-    $('alertsTitle').textContent = 'Red days · ' + a.list.length + (a.list.length === 1 ? ' party' : ' parties');
-    $('alertsRule').textContent = 'TD or DIS bill with 30+ days, other bill with 60+ days.' + (a.doneCount ? ' Hidden: ' + a.doneCount + (a.doneCount === 1 ? ' party that has' : ' parties that have') + ' a remark today.' : '');
+    var acc = isAccountsRole();
+    $('alertsTitle').textContent = (acc ? 'Waiting for you · ' : 'Follow-up · ') + a.list.length + (a.list.length === 1 ? ' party' : ' parties');
+    $('alertsRule').textContent = !S.role ? 'Choose your role at the top of the page. Without a role you get no popups.'
+      : acc ? 'Sales asked you to check these parties. A party leaves the list after you add an accounts remark.'
+      : 'Red days (TD or DIS bill 30+ days, other bill 60+ days) or a follow-up that is due.' + (a.doneCount ? ' Hidden: ' + a.doneCount + (a.doneCount === 1 ? ' party that has' : ' parties that have') + ' a remark today.' : '');
     var desk = $('alertsDesk'); desk.textContent = '';
     if (!('Notification' in window)) desk.appendChild(el('p', 'muted small', 'This browser cannot show desktop notifications.'));
     else if (Notification.permission === 'granted') {
@@ -1570,7 +1594,9 @@
         desk.appendChild(on);
       } else {
         desk.appendChild(el('p', 'small ' + (S.pushState === 'fail' ? 'muted' : 'ok'),
-          S.pushState === 'ok' ? '✓ Desktop notifications are on. You get one at 10:00 and one at 16:00.'
+          S.pushState === 'ok' ? (!S.role ? 'Desktop popups are on, but you chose no role. Choose your role at the top to get your list.'
+              : isAccountsRole() ? '✓ Popups are on for ' + S.role + '. You get one when sales asks you to check a party, and your list at 10:00 and 16:00.'
+              : '✓ Popups are on. You get your follow-up list at 10:00 and 16:00.')
             : S.pushState === 'fail' ? 'Allowed, but this device could not register. Close and open the app, then try again.'
             : '✓ Allowed. Registering this device…'));
         var off = el('button', 'btn mini', 'Turn off'); off.type = 'button';
@@ -1590,13 +1616,14 @@
       desk.appendChild(b);
     }
     var list = $('alertsList'); list.textContent = '';
-    if (!a.list.length) list.appendChild(el('p', 'muted', a.doneCount ? 'Every red party has a remark today.' : 'No party has red days now.'));
+    if (!a.list.length) list.appendChild(el('p', 'muted', isAccountsRole() ? 'No party waits for your check.' : a.doneCount ? 'Every party on the list has a remark today.' : 'No party needs a follow-up now.'));
     a.list.forEach(function (p) {
       var row = el('button', 'alert-row' + (a.fresh[p.k] ? ' new' : '')); row.type = 'button';
       var l = el('span', 'alert-name', p.name);
       if (a.fresh[p.k]) l.appendChild(el('span', 'badge red', 'New'));
       row.appendChild(l);
-      row.appendChild(el('span', 'alert-meta', plural(p.count, 'red bill') + ' · ' + money(p.amount)));
+      row.appendChild(el('span', 'alert-meta', p.accounts ? 'Asked by ' + (p.asked || 'sales') + ' · ' + String(p.text || '').slice(0, 60)
+        : (p.count ? plural(p.count, 'red bill') + ' · ' : '') + (p.fu ? 'follow-up due · ' : '') + money(p.amount)));
       row.appendChild(el('span', 'alert-days red-text', p.days + ' d'));
       row.addEventListener('click', function () { closeAlerts(); openParty(p.k); });
       list.appendChild(row);
@@ -1648,7 +1675,7 @@
         return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(cfg.publicKey) });
       });
     }).then(function (sub) {
-      return fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON() }) })
+      return fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON(), role: S.role }) })
         .then(function (r) { if (!r.ok) throw new Error('The server did not save this device.'); S.pushState = 'ok'; });
     }).catch(function (e) {
       S.pushState = 'fail';

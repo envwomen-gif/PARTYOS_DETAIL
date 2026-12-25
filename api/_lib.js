@@ -75,6 +75,16 @@ async function fetchSalesRemarks() {
   return [];
 }
 
+/** The accounts remarks. Google answers with the FIRST tab when a tab does not exist, so the header row ("Time") is checked. */
+async function fetchAccountsRemarks() {
+  try {
+    const table = await fetchTab('Accounts Remarks');
+    return table.length && String((table[0] || [])[0]).trim().toLowerCase() === 'time' ? table : [];
+  } catch (error) {
+    return [];
+  }
+}
+
 function send(res, status, body, cache) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -82,4 +92,4 @@ function send(res, status, body, cache) {
   res.end(JSON.stringify(body));
 }
 
-module.exports = { SHEET_ID, parseCsv, fetchTab, fetchSalesRemarks, send };
+module.exports = { SHEET_ID, parseCsv, fetchTab, fetchSalesRemarks, fetchAccountsRemarks, send };

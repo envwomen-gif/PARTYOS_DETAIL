@@ -121,3 +121,12 @@ If the PDF cannot be attached, that message is marked as failed and **nothing is
 ### Without the extension
 
 A click on a number chip saves the statement PDF in the Google Drive folder `Party statements` (through the Apps Script, version 5) and opens WhatsApp Web with the short message and the link. Anyone with the link can open the PDF. Files are moved to the trash after 7 days. The first time, Google asks to allow Drive access to the script. A web page cannot attach a file in WhatsApp Web by itself; for the file as an attachment, use the extension 2.4.
+
+## Popups by role
+
+Each device that turns on notifications is saved with the role chosen at the top of the page. A device with no role gets no popups.
+
+- **Sales and Admin:** at 10:00 and 16:00 they get the follow-up list: parties with red days (TD / DIS bill 30+ days, other bill 60+ days) or a follow-up that is due, without a remark today.
+- **Accounts (Namita, Sanika, Anisha):** a popup at once when a sales remark names that person in "Send to accounts", and at 10:00 and 16:00 the list of parties that still wait for that person. A party leaves the list after that person adds an accounts remark.
+- The same lists show in the bell of the page.
+- `/api/notify?dry=1` (with the CRON_SECRET) shows the message of each role without sending.

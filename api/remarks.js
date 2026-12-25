@@ -79,6 +79,16 @@ async function add(req, res) {
   }, f);
 
   const out = await callScript(payload);
+
+  // Sales named an accounts person: that person gets a popup at once. A failed popup never fails the save.
+  if (kind === 'sales' && payload.assign) {
+    try {
+      await require('./_push').notifyAssigned({ assign: payload.assign, party: account, by: f.by, text: f.remark });
+    } catch (error) {
+      console.error('assign popup failed:', error.message);
+    }
+  }
+
   send(res, 200, { ok: true, item: Object.assign({ time: out.time }, payload) });
 }
 
