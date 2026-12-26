@@ -329,11 +329,11 @@
     Object.keys(S.latest.byParty).forEach(function (k) { if (followDue(S.latest.byParty[k]) && rows.some(function (r) { return r.a.toUpperCase() === k && r.overdue; })) follow++; });
 
     var cards = [
-      { id: 'total', c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Open bills, before credits · billed ' + compact(billed) + ' − part-paid ' + compact(partPaid),
-        t: 'Total AMT of the open bills ' + money(billed) + ' − Adjusted Amt ' + money(partPaid) + ' = Bal. Amt ' + money(od + notDue) + '. The sheet column Total AMT shows the billed amount.' },
+      { id: 'net', c: '', l: 'Net outstanding', v: compact(net), t: 'Exactly ' + money(net) + '. This is the sum of the sheet column Bal. Amt (all rows).', s: 'After credit notes and receipts' },
       { id: 'overdue', c: 'red', l: 'Overdue', v: compact(od), t: 'Exactly ' + money(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
       { id: 'notdue', c: '', l: 'Not yet due', v: compact(notDue), t: 'Exactly ' + money(notDue), s: 'Bills with a future due date' },
-      { id: 'net', c: '', l: 'Net outstanding', v: compact(net), t: 'Exactly ' + money(net) + '. This is the sum of the sheet column Bal. Amt (all rows).', s: 'After credit notes and receipts' },
+      { id: 'total', c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Open bills, before credits · billed ' + compact(billed) + ' − part-paid ' + compact(partPaid),
+        t: 'Total AMT of the open bills ' + money(billed) + ' − Adjusted Amt ' + money(partPaid) + ' = Bal. Amt ' + money(od + notDue) + '. The sheet column Total AMT shows the billed amount.' },
       { id: 'credit', c: 'green', l: 'Credits on account', v: compact(credit), t: 'Exactly ' + money(credit), s: 'Credit notes and unadjusted receipts' },
       { id: 'follow', c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest bill: ' + oldest + ' days' : 'No overdue bills' }
     ];
