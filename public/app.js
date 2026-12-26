@@ -156,7 +156,8 @@
     var out = [];
     S.remarks.forEach(function (r) {
       if (!r.assign || r.account.trim().toUpperCase() !== pk) return;
-      var answered = S.acc.some(function (a) { return a.account.trim().toUpperCase() === pk && sameName(a.by, r.assign) && a.time >= r.time; });
+      var since = r.assignedAt || r.time;                              // when the person was named
+      var answered = S.acc.some(function (a) { return a.account.trim().toUpperCase() === pk && sameName(a.by, r.assign) && a.time >= since; });
       out.push({ req: r, assign: r.assign, waiting: !answered });
     });
     return out;
@@ -689,6 +690,7 @@
       '<div class="row">' +
       '<label>Status<select class="eStatus"></select></label>' +
       '<label>Follow-up date<input type="date" class="eDate"></label>' +
+      (r.kind === 'accounts' ? '' : '<label>Send to accounts<select class="eAssign"><option value="">No one</option></select></label>') +
       '</div>' +
       '<label>Remark<textarea class="eText" maxlength="1000" required></textarea></label>' +
       '<div><button class="btn primary mini" type="submit">Save changes</button> ' +
@@ -696,15 +698,20 @@
     var st = f.querySelector('.eStatus');
     STATUSES.forEach(function (x) { var o = document.createElement('option'); o.textContent = x; st.appendChild(o); });
     st.value = r.status; f.querySelector('.eDate').value = r.followup || ''; f.querySelector('.eText').value = r.remark;
+    var ea = f.querySelector('.eAssign');
+    if (ea) { ACCOUNTS_TEAM.forEach(function (n) { var o = document.createElement('option'); o.value = n; o.textContent = n; ea.appendChild(o); }); ea.value = r.assign || ''; }
     f.querySelector('[data-cancel]').addEventListener('click', function () { S.editId = null; renderDrawer(p); });
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       var text = f.querySelector('.eText').value.trim(), msg = f.querySelector('.eMsg'), btn = f.querySelector('button[type=submit]');
       if (!text) { msg.textContent = 'Write a remark first.'; return; }
-      var ch = { status: st.value, followup: f.querySelector('.eDate').value, remark: text, by: roleBy() };
+      var ch = { status: st.value, followup: f.querySelector('.eDate').value, remark: text, by: roleBy(), account: p.name };
+      var newAssign = ea ? ea.value : (r.assign || '');
+      if (ea && newAssign !== (r.assign || '')) ch.assign = newAssign;            // sent only when it changed
       btn.disabled = true; msg.textContent = 'Saving…';
       changeRemark(r, 'PUT', Object.assign({ id: r.id }, ch)).then(function (item) {
         r.status = ch.status; r.followup = ch.followup; r.remark = text;
+        if (Object.prototype.hasOwnProperty.call(ch, 'assign')) { r.assign = ch.assign; r.assignedAt = ch.assign ? istStamp() : ''; }
         r.edited = (item && item.edited) || (istStamp() + (ch.by ? ' · ' + ch.by : ''));
         S.editId = null; afterSave(p);
       }).catch(function (err) { btn.disabled = false; msg.textContent = 'Not saved: ' + err.message; });

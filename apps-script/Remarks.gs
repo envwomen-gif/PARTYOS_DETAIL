@@ -12,11 +12,12 @@
  *     Put the same secret in Vercel as REMARKS_SECRET.
  */
 
-const SCRIPT_VERSION = 5;                         // the dashboard refuses to save when the script is older than this
+const SCRIPT_VERSION = 6;                         // the dashboard refuses to save when the script is older than this
 const REMARKS_TAB = 'Sales Remarks';              // sales remarks (the old name "Remarks" also works)
 const ACCOUNTS_TAB = 'Accounts Remarks';          // remarks of the accounts team
 const REMARKS_HEADERS = ['Time', 'ID', 'Key', 'Account', 'Doc No', 'Status', 'Remark', 'Follow-up', 'By', 'Edited', 'Deleted'];
 const ASSIGN_HEADER = 'Assigned to';              // column L of the sales tab: the accounts person who must check the remark
+const ASSIGNED_AT_HEADER = 'Assigned at';         // column M of the sales tab: when that person was named (also when a remark is edited later)
 
 function json_(object) {
   return ContentService.createTextOutput(JSON.stringify(object))
@@ -43,6 +44,10 @@ function getRemarksSheet_(tab) {
 
   if (isSales && String(sheet.getRange(1, 12).getValue()) !== ASSIGN_HEADER) {
     sheet.getRange(1, 12).setValue(ASSIGN_HEADER).setFontWeight('bold').setBackground('#FCE4D6');
+  }
+
+  if (isSales && String(sheet.getRange(1, 13).getValue()) !== ASSIGNED_AT_HEADER) {
+    sheet.getRange(1, 13).setValue(ASSIGNED_AT_HEADER).setFontWeight('bold').setBackground('#FCE4D6');
   }
 
   return sheet;
@@ -114,7 +119,9 @@ function doPost(e) {
 
       // Plain text format: a remark that starts with "=" is never a formula.
       sheet.getRange(row, 1, 1, 9).setNumberFormat('@').setValues(values);
-      if (body.kind !== 'accounts') sheet.getRange(row, 12).setNumberFormat('@').setValue(text_(body.assign));
+      if (body.kind !== 'accounts') {
+        sheet.getRange(row, 12, 1, 2).setNumberFormat('@').setValues([[text_(body.assign), body.assign ? time : '']]);
+      }
 
       return json_({ ok: true, time: time });
     }
@@ -128,6 +135,13 @@ function doPost(e) {
       sheet.getRange(row, 6, 1, 3).setNumberFormat('@')
         .setValues([[text_(body.status), text_(body.remark), text_(body.followup)]]);
       sheet.getRange(row, 10).setNumberFormat('@').setValue(stamp);
+
+      // Sales remark: a new "Send to accounts" person. The time of naming is saved, so the person sees it as a new request.
+      if (body.kind !== 'accounts' && Object.prototype.hasOwnProperty.call(body, 'assign')) {
+        const before = text_(sheet.getRange(row, 12).getValue());
+        const after = text_(body.assign);
+        if (before !== after) sheet.getRange(row, 12, 1, 2).setNumberFormat('@').setValues([[after, after ? time : '']]);
+      }
 
       return json_({ ok: true, edited: stamp });
     }

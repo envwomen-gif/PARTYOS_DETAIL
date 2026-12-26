@@ -154,7 +154,7 @@ function findWaiting(ctx) {
     .forEach((r) => {
       const who = clean(r[11]);
       if (!ACCOUNTS.includes(who)) return;
-      const party = clean(r[3]), time = clean(r[0]);
+      const party = clean(r[3]), time = clean(r[12]) || clean(r[0]);                // the time the person was named
       const done = answered[party.toUpperCase() + '|' + who.toUpperCase()];
       if (done && done >= time) return;
       if (seen[party.toUpperCase() + '|' + who]) return;                   // one line for each party

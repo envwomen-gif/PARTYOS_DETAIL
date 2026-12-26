@@ -20,7 +20,8 @@ function rows(table) {
       time: clean(r[0]), id: clean(r[1]), key: clean(r[2]), account: clean(r[3]),
       doc: clean(r[4]), status: clean(r[5]), remark: String(r[6] || '').trim(),
       followup: clean(r[7]), by: clean(r[8]), edited: clean(r[9]),
-      assign: ACCOUNTS.includes(clean(r[11])) ? clean(r[11]) : ''
+      assign: ACCOUNTS.includes(clean(r[11])) ? clean(r[11]) : '',
+      assignedAt: clean(r[12])
     }))
     .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 }
@@ -102,7 +103,22 @@ async function edit(req, res) {
   if (!id) return send(res, 400, { error: 'Remark ID is required.' });
   if (!f.remark) return send(res, 400, { error: 'Write a remark first.' });
 
-  const out = await callScript(Object.assign({ action: 'edit', id, kind: kindOf(b) }, f));
+  // "Send to accounts" can be changed in an edit (sales remarks only). That needs the web app version 6.
+  const kind = kindOf(b);
+  const hasAssign = kind === 'sales' && Object.prototype.hasOwnProperty.call(b, 'assign');
+  const payload = Object.assign({ action: 'edit', id, kind }, f);
+  if (!hasAssign) delete payload.assign;
+
+  const out = await callScript(payload, hasAssign ? 6 : undefined);
+
+  if (hasAssign && f.assign) {
+    try {
+      await require('./_push').notifyAssigned({ assign: f.assign, party: clean(b.account) || 'a party', by: f.by, text: f.remark });
+    } catch (error) {
+      console.error('assign popup failed:', error.message);
+    }
+  }
+
   send(res, 200, { ok: true, item: Object.assign({ id, edited: out.edited }, f) });
 }
 
