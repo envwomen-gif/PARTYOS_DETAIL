@@ -316,9 +316,10 @@
   /* ---------- render: KPIs and charts ---------- */
   function renderKpis() {
     var rows = S.kpiRows;
-    var od = 0, odBills = 0, notDue = 0, credit = 0, red = 0, parties = {}, oldest = 0, over60 = 0, net = 0;
+    var od = 0, odBills = 0, notDue = 0, credit = 0, red = 0, parties = {}, oldest = 0, over60 = 0, net = 0, billed = 0, partPaid = 0;
     rows.forEach(function (r) {
       net += r.bal;
+      if (r.bal > 0) { billed += r.tot; partPaid += r.adj; }          // Total AMT and Adjusted Amt of the open bills
       if (r.overdue) { od += r.bal; odBills++; parties[r.a.toUpperCase()] = 1; oldest = Math.max(oldest, r.n); if (r.n > 60) over60 += r.bal; if (r.red) red += r.bal; }
       else if (r.bal > 0) notDue += r.bal;
       if (r.credit) credit += r.bal;
@@ -327,11 +328,12 @@
     Object.keys(S.latest.byParty).forEach(function (k) { if (followDue(S.latest.byParty[k]) && rows.some(function (r) { return r.a.toUpperCase() === k && r.overdue; })) follow++; });
 
     var cards = [
-      { id: 'total', c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Overdue + not yet due, before credits' },
-      { id: 'overdue', c: 'red', l: 'Overdue', v: compact(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
-      { id: 'notdue', c: '', l: 'Not yet due', v: compact(notDue), s: 'Bills with a future due date' },
-      { id: 'net', c: '', l: 'Net outstanding', v: compact(net), s: 'After credit notes and receipts' },
-      { id: 'credit', c: 'green', l: 'Credits on account', v: compact(credit), s: 'Credit notes and unadjusted receipts' },
+      { id: 'total', c: '', l: 'Total outstanding', v: compact(od + notDue), s: 'Open bills, before credits · billed ' + compact(billed) + ' − part-paid ' + compact(partPaid),
+        t: 'Total AMT of the open bills ' + money(billed) + ' − Adjusted Amt ' + money(partPaid) + ' = Bal. Amt ' + money(od + notDue) + '. The sheet column Total AMT shows the billed amount.' },
+      { id: 'overdue', c: 'red', l: 'Overdue', v: compact(od), t: 'Exactly ' + money(od), s: plural(odBills, 'bill') + ' · ' + Object.keys(parties).length + ' ' + (Object.keys(parties).length === 1 ? 'party' : 'parties') },
+      { id: 'notdue', c: '', l: 'Not yet due', v: compact(notDue), t: 'Exactly ' + money(notDue), s: 'Bills with a future due date' },
+      { id: 'net', c: '', l: 'Net outstanding', v: compact(net), t: 'Exactly ' + money(net) + '. This is the sum of the sheet column Bal. Amt (all rows).', s: 'After credit notes and receipts' },
+      { id: 'credit', c: 'green', l: 'Credits on account', v: compact(credit), t: 'Exactly ' + money(credit), s: 'Credit notes and unadjusted receipts' },
       { id: 'follow', c: '', l: 'Follow-ups due', v: String(follow), s: oldest ? 'Oldest bill: ' + oldest + ' days' : 'No overdue bills' }
     ];
     var box = $('kpis');
@@ -340,7 +342,7 @@
       var on = c.id === 'follow' ? S.followOnly : (c.id === 'total' || c.id === 'net') ? false : S.card === c.id;
       var k = el('button', 'kpi clickable ' + c.c + (on ? ' on' : ''));
       k.type = 'button'; k.setAttribute('aria-pressed', on ? 'true' : 'false');
-      k.title = on ? 'Click to remove this filter' : c.id === 'total' || c.id === 'net' ? 'Click to show all' : 'Click to show only these';
+      k.title = (c.t ? c.t + '\n' : '') + (on ? 'Click to remove this filter' : c.id === 'total' || c.id === 'net' ? 'Click to show all' : 'Click to show only these');
       k.addEventListener('click', function () { clickCard(c.id, on); });
       k.appendChild(el('div', 'label', c.l));
       k.appendChild(el('div', 'value', c.v));
