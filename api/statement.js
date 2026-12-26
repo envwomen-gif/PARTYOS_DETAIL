@@ -19,7 +19,8 @@ module.exports = async function handler(req, res) {
 
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'inline; filename="' + out.filename + '"');
+    const download = new URL(req.url, 'http://x').searchParams.get('download') === '1';
+    res.setHeader('Content-Disposition', (download ? 'attachment' : 'inline') + '; filename="' + out.filename + '"');
     res.setHeader('Cache-Control', 'no-store');
     res.end(out.buffer);
   } catch (error) {

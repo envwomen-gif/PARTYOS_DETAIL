@@ -10,8 +10,8 @@
   var STATUSES = ['Note', 'Called', 'Promise to pay', 'No response', 'Dispute', 'Escalated', 'Payment received'];
   var DISCOUNT_REF = /^\s*(TD|DIS)/i;                       // Ref. No. that starts with TD or DIS
   var BUCKETS = [
-    { id: 'notdue', label: 'Not yet due', min: -Infinity, max: 0, tone: 'var(--green)' },
-    { id: 'b60', label: '31 – 60 days', min: -Infinity, max: 60, tone: '#c9822b' },
+    { id: 'notdue', label: '0 – 30 days', min: -Infinity, max: 30, tone: 'var(--green)' },   // also the parties with no overdue bill
+    { id: 'b60', label: '31 – 60 days', min: 31, max: 60, tone: '#c9822b' },
     { id: 'b90', label: '61 – 90 days', min: 61, max: 90, tone: '#d4572f' },
     { id: 'b180', label: '91 – 180 days', min: 91, max: 180, tone: '#c4262e' },
     { id: 'b360', label: '181 – 360 days', min: 181, max: 360, tone: '#a3151f' },
@@ -409,7 +409,7 @@
   var COLS = [
     { k: 'name', l: 'Party' }, { k: 'overdue', l: 'Overdue', num: 1 }, { k: 'bal', l: 'Net balance', num: 1, sm: 1 },
     { k: 'oldest', l: 'Overdue days', num: 1 }, { k: 'agent', l: 'Agent', sm: 1 },
-    { k: 'wa', l: 'WA no.', num: 1, sm: 1 }, { k: 'follow', l: 'Sales latest remark' }, { k: 'accrem', l: 'Accounts latest remark' }
+    { k: 'pdf', l: 'Statement PDF', nosort: 1, sm: 1 }, { k: 'follow', l: 'Sales latest remark' }, { k: 'accrem', l: 'Accounts latest remark' }
   ];
 
   function renderHead() {
@@ -430,6 +430,7 @@
     COLS.forEach(function (c) {
       var th = el('th', (c.num ? 'num ' : '') + (c.sm ? 'hide-sm' : ''));
       th.setAttribute('aria-sort', S.sort.key === c.k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
+      if (c.nosort) { th.appendChild(document.createTextNode(c.l)); tr.appendChild(th); return; }       // not sortable
       var b = el('button', '', c.l + (S.sort.key === c.k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''));
       b.type = 'button';
       b.addEventListener('click', function () {
@@ -481,7 +482,12 @@
       tr.appendChild(el('td', 'num hide-sm' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
       tr.appendChild(el('td', 'num' + (p.red ? ' red-text' : ''), p.open ? p.maxOd + ' d' : '–'));
       tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
-      tr.appendChild(el('td', 'num hide-sm', String(partyNumbers(p).length || '–')));
+      var pt = el('td', 'hide-sm'), pa = el('a', 'pdf-link', 'PDF');
+      pa.href = '/api/statement?party=' + encodeURIComponent(p.name) + '&download=1'; pa.setAttribute('download', '');
+      pa.title = 'Download the statement PDF of ' + p.name; pa.setAttribute('aria-label', 'Download statement PDF of ' + p.name);
+      pa.addEventListener('click', function (e) { e.stopPropagation(); });              // do not open the party panel
+      pa.addEventListener('keydown', function (e) { e.stopPropagation(); });
+      pt.appendChild(pa); tr.appendChild(pt);
       var rc = el('td');
       if (p.remark) {
         var line = el('div'); line.appendChild(remarkBadge(p.remark));
