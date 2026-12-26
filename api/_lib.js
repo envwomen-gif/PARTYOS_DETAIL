@@ -56,6 +56,18 @@ async function fetchTab(tab) {
 }
 
 /**
+ * Reads a tab by its gid with the "export" address. The feed of fetchTab shows only the rows that a filter of the sheet
+ * leaves visible. This address can give more rows, so it is the second try.
+ */
+async function fetchTabExport(gid) {
+  const url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/export?format=csv&gid=' + encodeURIComponent(gid);
+  const response = await fetch(url, { redirect: 'follow' });
+  const text = await response.text();
+  if (!response.ok || /^\s*<(!doctype|html)/i.test(text)) throw new Error('The export address is not available.');
+  return parseCsv(text);
+}
+
+/**
  * Reads the sales remarks. The tab is "Sales Remarks" (old name: "Remarks").
  * Google answers with the FIRST tab when a name does not exist, so the header row ("Time") is checked.
  */
@@ -92,4 +104,4 @@ function send(res, status, body, cache) {
   res.end(JSON.stringify(body));
 }
 
-module.exports = { SHEET_ID, parseCsv, fetchTab, fetchSalesRemarks, fetchAccountsRemarks, send };
+module.exports = { SHEET_ID, parseCsv, fetchTab, fetchTabExport, fetchSalesRemarks, fetchAccountsRemarks, send };

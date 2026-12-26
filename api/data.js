@@ -1,6 +1,6 @@
 'use strict';
 
-const { fetchTab, send } = require('./_lib');
+const { fetchTab, fetchTabExport, send } = require('./_lib');
 
 // Header names of the Data tab. The code finds columns by name,
 // so a new column in the sheet does not break it.
@@ -39,10 +39,34 @@ function isoDate(v) {
   return dt.toISOString().slice(0, 10);
 }
 
+/** True when at least one row has an account and a document number that is not a "Total for ..." line. */
+function hasBills(table) {
+  if (!table || table.length < 2) return false;
+  const header = table[0].map((h) => clean(h).toLowerCase());
+  const a = header.indexOf('account'), d = header.indexOf('doc. no#');
+  if (a < 0 || d < 0) return false;
+  return table.slice(1).some((r) => clean(r[a]) && clean(r[d]) && !/^total\s+for\b/i.test(clean(r[a])));
+}
+
 /** Reads the Data tab and returns the bill rows. */
 async function loadRows() {
-    const table = await fetchTab('Data');
-    if (table.length < 2) return [];
+    let table = await fetchTab('Data');
+
+    // A filter in the Data tab hides rows from the feed. Without any bill row, the other address is tried.
+    if (!hasBills(table)) {
+      try {
+        const alt = await fetchTabExport(0);                           // the Data tab has the gid 0
+        if (hasBills(alt)) table = alt;
+      } catch (error) { /* the second address is not available */ }
+    }
+
+    if (!hasBills(table)) {
+      if (table.length > 1) {
+        throw new Error('The Data tab shows no bills. A filter is probably active in the sheet and hides the parties. ' +
+          'In Google Sheets open the Data tab and click Data > Remove filter. Then press Refresh here.');
+      }
+      return [];
+    }
 
     const header = table[0].map((h) => clean(h).toLowerCase());
     const col = {};
