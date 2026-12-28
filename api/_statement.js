@@ -194,6 +194,7 @@ async function statementFor(party) {
 }
 
 const NO_AGENT = '(No agent)';
+const LOCAL_AGENT = 'UPENDRA SINGH';               // the local agent (same as the dashboard)
 
 /** Agent of a party: the first agent found on its bills. */
 function groupByAgent(rows) {
@@ -221,14 +222,16 @@ function groupByAgent(rows) {
  * Agent report: all parties of one agent (as the accounts software prints it). agent "__all" gives all agents in one report.
  * Returns null when the agent has no party.
  */
-async function agentReportFor(agent) {
+async function agentReportFor(agent, seg) {
   const all = groupByAgent(await cachedRows());
   const want = clean(agent).toUpperCase();
   const everything = want === '__ALL';
-  const sections = everything ? all : all.filter((s) => s.agent.toUpperCase() === want || (s.agent === NO_AGENT && (want === '__NONE' || want === NO_AGENT.toUpperCase())));
+  // seg "local": the local agent only. seg "out": all other agents.
+  const inSeg = (s) => seg === 'local' ? s.agent === LOCAL_AGENT : seg === 'out' ? s.agent !== LOCAL_AGENT : true;
+  const sections = everything ? all.filter(inSeg) : all.filter((s) => s.agent.toUpperCase() === want || (s.agent === NO_AGENT && (want === '__NONE' || want === NO_AGENT.toUpperCase())));
   if (!sections.length) return null;
 
-  const name = everything ? 'ALL_AGENTS' : slug(sections[0].agent === NO_AGENT ? 'NO_AGENT' : sections[0].agent, 'agent');
+  const name = everything ? (seg === 'local' ? 'LOCAL_AGENT' : seg === 'out' ? 'OUTSTATION_AGENTS' : 'ALL_AGENTS') : slug(sections[0].agent === NO_AGENT ? 'NO_AGENT' : sections[0].agent, 'agent');
   return {
     buffer: await render(sections, { subTotals: true }),
     filename: name + '_outstanding_' + istDate() + '.pdf',

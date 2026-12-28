@@ -527,8 +527,8 @@
     });
 
     $('pageInfo').textContent = total ? 'Showing ' + (S.page * PAGE_SIZE + 1) + '–' + (S.page * PAGE_SIZE + slice.length) + ' of ' + plural(total, 'party').replace('partys', 'parties') : '';
-    var zb = $('zipBtn'); if (zb && !S.zipRun) zb.textContent = total ? 'Download PDFs (ZIP) · ' + plural(total, 'party').replace('partys', 'parties') : 'Download PDFs (ZIP)';
-    var ab = $('agentBtn'); if (ab && !S.agentRun) ab.textContent = S.agent ? 'Download agent PDF · ' + S.agent : 'Download all agents (ZIP)';
+    var zb = $('zipBtn'); if (zb && !S.zipRun) zb.textContent = (CAN_FOLDER ? 'Save PDFs in a folder' : 'Download PDFs (ZIP)') + (total ? ' · ' + plural(total, 'party').replace('partys', 'parties') : '');
+    var ab = $('agentBtn'); if (ab && !S.agentRun) ab.textContent = S.agent ? 'Download agent PDF · ' + S.agent : (CAN_FOLDER ? 'Save all agents in a folder' : 'Download all agents (ZIP)');
     var done = $('sideDone'); if (done) done.textContent = total ? 'Show ' + plural(total, 'party').replace('partys', 'parties') : 'No party matches';
     var ms = $('mSort'); if (ms && [].some.call(ms.options, function (o) { return o.value === S.sort.key; })) ms.value = S.sort.key;
     $('prev').disabled = S.page === 0;
@@ -1789,49 +1789,93 @@
   }
 
   /**
-   * Downloads the statement PDFs of all parties in the list (the filters of the page are used, for example Agent, State and City)
-   * as one ZIP file. The PDFs are fetched 5 at a time, and the ZIP is made in the browser.
+   * Where the PDFs go. On a computer with Chrome or Edge the user chooses a folder, and the PDFs are saved there as normal files.
+   * Other browsers (phone, Firefox, Safari) cannot write into a folder, so they get one ZIP file.
+   * The folder window must open straight from the click, so this is called before anything else is awaited.
    */
-  function downloadZip() {
-    var btn = $('zipBtn'), note = $('zipNote');
-    if (S.zipRun) { S.zipStop = true; note.textContent = 'Stopping…'; return; }          // a second click stops the run
-    var names = S.parties.map(function (p) { return p.name; });
-    if (!names.length) { note.textContent = 'No party in the list.'; return; }
-    if (names.length > 600 && !confirm('This makes ' + names.length + ' PDFs. It can take some minutes. Continue?')) return;
+  var CAN_FOLDER = typeof window.showDirectoryPicker === 'function';
+  function openSink(folderName) {
+    if (!CAN_FOLDER) {
+      var files = [];
+      return Promise.resolve({
+        add: function (name, data) { files.push({ name: name, data: data }); return Promise.resolve(); },
+        finish: function (zipName) { files.sort(function (x, y) { return x.name < y.name ? -1 : 1; }); saveFile(makeZip(files), zipName); return 'in the ZIP file ' + zipName + ' (this browser cannot save into a folder)'; }
+      });
+    }
+    return window.showDirectoryPicker({ id: 'partyos-pdfs', mode: 'readwrite' }).then(function (dir) {
+      return dir.getDirectoryHandle(folderName, { create: true }).then(function (sub) {
+        return {
+          add: function (name, data) {
+            return sub.getFileHandle(name, { create: true }).then(function (fh) { return fh.createWritable(); })
+              .then(function (w) { return w.write(data).then(function () { return w.close(); }); });
+          },
+          finish: function () { return 'in the folder "' + dir.name + ' / ' + folderName + '"'; }
+        };
+      });
+    });
+  }
 
-    S.zipRun = true; S.zipStop = false;
-    var files = [], failed = [], used = {}, next = 0, done = 0, today = new Date().toISOString().slice(0, 10);
-    var setBtn = function () { btn.textContent = 'Stop (' + done + ' of ' + names.length + ')'; note.textContent = 'Making the ZIP file… keep this page open.'; };
-    setBtn();
+  /**
+   * Makes many PDFs and saves them (folder or ZIP). o: { key, btn, note, jobs: [{ url, label }], parallel, folderName, zipName,
+   * fallbackFile, missingText }. A second click on the button stops the run.
+   */
+  function runBatch(o) {
+    var btn = $(o.btn), note = $(o.note), runKey = o.key + 'Run', stopKey = o.key + 'Stop';
+    if (S[runKey]) { S[stopKey] = true; note.textContent = 'Stopping…'; return; }
+    S[runKey] = true; S[stopKey] = false;
+    btn.textContent = CAN_FOLDER ? 'Choose a folder…' : 'Starting…'; note.textContent = '';
+    var finishRun = function () { S[runKey] = false; S[stopKey] = false; renderTable(); };
 
-    var worker = function () {
-      if (S.zipStop || next >= names.length) return Promise.resolve();
-      var name = names[next++];
-      return fetch('/api/statement?party=' + encodeURIComponent(name)).then(function (r) {
-        if (!r.ok) throw new Error('failed');
-        var file = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'statement.pdf';
-        return r.arrayBuffer().then(function (buf) {
-          var base = file.replace(/\.pdf$/i, ''), unique = base, i = 2;
-          while (used[unique.toLowerCase()]) unique = base + '_' + i++;
-          used[unique.toLowerCase()] = 1;
-          files.push({ name: unique + '.pdf', data: new Uint8Array(buf) });
+    openSink(o.folderName).then(function (sink) {
+      var failed = [], used = {}, next = 0, done = 0, saved = 0, writeError = null;
+      var setBtn = function () { btn.textContent = 'Stop (' + done + ' of ' + o.jobs.length + ')'; note.textContent = 'Making the PDFs… keep this page open.'; };
+      setBtn();
+
+      var worker = function () {
+        if (S[stopKey] || writeError || next >= o.jobs.length) return Promise.resolve();
+        var job = o.jobs[next++];
+        return fetch(job.url).then(function (r) {
+          if (!r.ok) throw new Error('failed');
+          var file = fileNameOf(r, o.fallbackFile);
+          return r.arrayBuffer().then(function (buf) {
+            var base = file.replace(/\.pdf$/i, ''), unique = base, i = 2;
+            while (used[unique.toLowerCase()]) unique = base + '_' + i++;
+            used[unique.toLowerCase()] = 1;
+            return sink.add(unique + '.pdf', new Uint8Array(buf)).then(function () { saved++; }, function (e) { writeError = e; });
+          });
+        }).catch(function () { failed.push(job.label); }).then(function () { done++; setBtn(); return worker(); });
+      };
+
+      var workers = []; for (var w = 0; w < o.parallel; w++) workers.push(worker());
+      return Promise.all(workers).then(function () {
+        var stopped = S[stopKey];
+        if (writeError) throw writeError;
+        if (!saved) { note.textContent = stopped ? 'Stopped. No file was made.' : 'No PDF could be made.'; return; }
+        var extra = failed.length ? sink.add('_not_made.txt', new TextEncoder().encode(o.missingText + '\r\n' + failed.join('\r\n') + '\r\n')) : Promise.resolve();
+        return extra.then(function () {
+          var where = sink.finish(o.zipName);
+          note.textContent = (stopped ? 'Stopped. ' : '') + saved + ' PDF files saved ' + where + '.' + (failed.length ? ' ' + failed.length + ' failed (see _not_made.txt).' : '');
         });
-      }).catch(function () { failed.push(name); }).then(function () { done++; setBtn(); return worker(); });
-    };
+      });
+    }).catch(function (err) {
+      note.textContent = err && err.name === 'AbortError' ? 'Cancelled.'
+        : 'The PDFs could not be saved: ' + ((err && err.message) || err) + ' Choose another folder, for example a new folder on the Desktop.';
+    }).then(finishRun);
+  }
 
-    var workers = []; for (var w = 0; w < 5; w++) workers.push(worker());
-    Promise.all(workers).then(function () {
-      var stopped = S.zipStop;
-      S.zipRun = false; S.zipStop = false; btn.textContent = 'Download PDFs (ZIP)'; renderTable();
-      if (!files.length) { note.textContent = stopped ? 'Stopped. No file was made.' : 'No PDF could be made. ' + (failed.length ? failed.length + ' failed.' : ''); return; }
-      if (failed.length) files.push({ name: '_not_made.txt', data: new TextEncoder().encode('These parties have no statement:\r\n' + failed.join('\r\n') + '\r\n') });
-      files.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
-      var part = [S.agent, S.state, S.city].filter(Boolean).join('_').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'all';
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(makeZip(files)); a.download = 'statements_' + part + '_' + today + '.zip';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
-      note.textContent = (stopped ? 'Stopped. ' : '') + (files.length - (failed.length ? 1 : 0)) + ' PDF files are in the ZIP file.' + (failed.length ? ' ' + failed.length + ' failed (see _not_made.txt in the ZIP).' : '');
+  function downloadZip() {
+    var note = $('zipNote');
+    var names = S.parties.map(function (p) { return p.name; });
+    if (!S.zipRun) {
+      if (!names.length) { note.textContent = 'No party in the list.'; return; }
+      if (names.length > 600 && !confirm('This makes ' + names.length + ' PDFs. It can take some minutes. Continue?')) return;
+    }
+    var part = [S.agent, S.state, S.city].filter(Boolean).join('_').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'all';
+    var base = 'statements_' + part + '_' + new Date().toISOString().slice(0, 10);
+    runBatch({
+      key: 'zip', btn: 'zipBtn', note: 'zipNote', parallel: 5, folderName: base, zipName: base + '.zip',
+      jobs: names.map(function (n) { return { url: '/api/statement?party=' + encodeURIComponent(n), label: n }; }),
+      fallbackFile: 'statement.pdf', missingText: 'These parties have no statement:'
     });
   }
 
@@ -1847,7 +1891,7 @@
   /**
    * With an agent chosen: one PDF with all parties of that agent (same layout as the accounts software: contact block, bills,
    * "Total (INR)" for each party, then SUB TOTAL and GRAND TOTAL).
-   * With no agent chosen: a ZIP with one such PDF for each agent, and one PDF with all agents.
+   * With no agent chosen: one PDF for each agent and one PDF with all agents (a SUB TOTAL for each agent, and one GRAND TOTAL), saved in a folder.
    */
   function downloadAgents() {
     var btn = $('agentBtn'), note = $('agentNote');
@@ -1864,7 +1908,7 @@
       return;
     }
 
-    // All agents of the chosen agent group (All, Local or Outstation).
+    // No agent chosen: the agents of the chosen agent group (All, Local or Outstation): one PDF for each agent, and one PDF with all of them.
     var seen = {}, agents = [], hasNone = false;
     S.rows.forEach(function (r) {
       if (S.seg === 'local' && !r.local) return;
@@ -1874,36 +1918,11 @@
       if (!seen[a.toUpperCase()]) { seen[a.toUpperCase()] = 1; agents.push(a); }
     });
     agents.sort(); if (hasNone) agents.push('__none');
-    var jobs = agents.slice(); if (S.seg === 'all') jobs.push('__all');
-    if (!jobs.length) { note.textContent = 'No agent in the data.'; return; }
-
-    S.agentRun = true; S.agentStop = false;
-    var files = [], failed = [], used = {}, next = 0, done = 0;
-    var setBtn = function () { btn.textContent = 'Stop (' + done + ' of ' + jobs.length + ')'; note.textContent = 'Making the PDFs… keep this page open.'; };
-    setBtn();
-    var worker = function () {
-      if (S.agentStop || next >= jobs.length) return Promise.resolve();
-      var job = jobs[next++];
-      return fetch('/api/agent-statement?agent=' + encodeURIComponent(job)).then(function (r) {
-        if (!r.ok) throw new Error('failed');
-        var file = fileNameOf(r, 'agent.pdf');
-        return r.arrayBuffer().then(function (buf) {
-          var base = file.replace(/\.pdf$/i, ''), unique = base, i = 2;
-          while (used[unique.toLowerCase()]) unique = base + '_' + i++;
-          used[unique.toLowerCase()] = 1;
-          files.push({ name: unique + '.pdf', data: new Uint8Array(buf) });
-        });
-      }).catch(function () { failed.push(job === '__none' ? '(No agent)' : job === '__all' ? 'All agents' : job); }).then(function () { done++; setBtn(); return worker(); });
-    };
-    Promise.all([worker(), worker(), worker()]).then(function () {
-      var stopped = S.agentStop;
-      S.agentRun = false; S.agentStop = false; renderTable();
-      if (!files.length) { note.textContent = stopped ? 'Stopped. No file was made.' : 'No PDF could be made.'; return; }
-      if (failed.length) files.push({ name: '_not_made.txt', data: new TextEncoder().encode('These agents have no report:\r\n' + failed.join('\r\n') + '\r\n') });
-      files.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
-      saveFile(makeZip(files), 'agent_reports_' + new Date().toISOString().slice(0, 10) + '.zip');
-      note.textContent = (stopped ? 'Stopped. ' : '') + (files.length - (failed.length ? 1 : 0)) + ' PDF files are in the ZIP file.' + (failed.length ? ' ' + failed.length + ' failed (see _not_made.txt).' : '');
-    });
+    if (!agents.length) { note.textContent = 'No agent in the data.'; return; }
+    var base = 'agent_reports_' + new Date().toISOString().slice(0, 10);
+    var jobs = agents.map(function (j) { return { url: '/api/agent-statement?agent=' + encodeURIComponent(j), label: j === '__none' ? '(No agent)' : j }; });
+    jobs.push({ url: '/api/agent-statement?agent=__all&seg=' + encodeURIComponent(S.seg || 'all'), label: 'All agents' });
+    runBatch({ key: 'agent', btn: 'agentBtn', note: 'agentNote', parallel: 3, folderName: base, zipName: base + '.zip', jobs: jobs, fallbackFile: 'agent.pdf', missingText: 'These agents have no report:' });
   }
 
   /* ---------- install ---------- */

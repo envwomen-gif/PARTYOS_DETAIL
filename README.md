@@ -150,6 +150,10 @@ The button **Download PDFs (ZIP)** (left filter panel, under Agent, State and Ci
 
 The button under **Download PDFs (ZIP)** has two modes:
 - **An agent is selected:** one PDF with all parties of that agent, in the layout of the accounts software: agent name on each page, each party with contact block and bills, `Total (INR)` for each party, then `SUB TOTAL` and `GRAND TOTAL`. Address: `/api/agent-statement?agent=NAME`.
-- **No agent is selected:** a ZIP with one PDF for each agent, and one PDF with all agents (`agent=__all`). The agent group (All, Local, Outstation) limits the agents.
+- **No agent is selected:** one PDF for each agent, and one PDF with all agents (`agent=__all`, with a `SUB TOTAL` for each agent and one `GRAND TOTAL`). The agent group (All, Local, Outstation) limits the agents (`&seg=local` or `&seg=out`).
 
 The report uses all bills of the agent's parties in the Data tab. The filters of the page (for example Overdue only) do not change it. Phone numbers that the sheet shows with thousand separators ("9,810,006,997") are read as plain numbers.
+
+### Saving as files in a folder
+
+In Chrome or Edge on a computer, both buttons ask you to choose a folder, and then the PDF files are saved there (in a new sub-folder), as normal files, with no ZIP. The browser may refuse system folders such as Downloads. Choose another folder, for example a new folder on the Desktop. Phones, Firefox and Safari cannot save into a folder from a web page, so there the same buttons make one ZIP file.
