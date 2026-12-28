@@ -5,7 +5,7 @@
   var params = new URLSearchParams(location.search);
   var party = (params.get('party') || '').trim();
   var $ = function (id) { return document.getElementById(id); };
-  var state = { file: null, objectUrl: '', link: '' };
+  var state = { file: null, objectUrl: '', link: '', reader: false, blob: null };
 
   // Same theme as the dashboard.
   try {
@@ -54,8 +54,9 @@
       return r.blob().then(function (blob) { return { blob: blob, name: name }; });
     }).then(function (res) {
       state.file = new File([res.blob], res.name, { type: 'application/pdf' });
+      state.blob = res.blob;
       state.objectUrl = URL.createObjectURL(res.blob);
-      $('frame').src = state.objectUrl;
+      if (needReader()) showWithReader(); else $('frame').src = state.objectUrl;
       var d = $('download'); d.href = state.objectUrl; d.setAttribute('download', res.name);
       say('');
       // Native sharing of the file: phones, and Windows with the share window. Not every computer browser has it.
@@ -91,7 +92,60 @@
     }).catch(fail);
   });
 
+  /**
+   * Phones (and browsers that have no PDF viewer in a page) cannot show a PDF in a frame.
+   * Then the pages are drawn by pdf.js (Mozilla, Apache 2.0), a reader that is part of the app.
+   */
+  function needReader() {
+    return navigator.pdfViewerEnabled !== true || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  }
+
+  function drawPages() {
+    var box = $('pages');
+    return import('/vendor/pdfjs/pdf.min.mjs').then(function (pdfjs) {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+      return state.blob.arrayBuffer().then(function (buf) {
+        return pdfjs.getDocument({ data: new Uint8Array(buf), standardFontDataUrl: '/vendor/pdfjs/standard_fonts/' }).promise;
+      });
+    }).then(function (doc) {
+      var width = Math.max(box.clientWidth - 16, 260), dpr = Math.min(window.devicePixelRatio || 1, 3);
+      box.textContent = '';
+      var chain = Promise.resolve();
+      for (var i = 1; i <= doc.numPages; i++) {
+        (function (n) {
+          chain = chain.then(function () { return doc.getPage(n); }).then(function (page) {
+            var base = page.getViewport({ scale: 1 }), css = width / base.width, vp = page.getViewport({ scale: css * dpr });
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+            canvas.style.width = Math.floor(width) + 'px'; canvas.style.height = Math.floor(vp.height / dpr) + 'px';
+            canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Statement page ' + n);
+            box.appendChild(canvas);
+            return page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+          });
+        })(i);
+      }
+      return chain;
+    });
+  }
+
+  function showWithReader() {
+    state.reader = true;
+    $('frame').hidden = true; $('pages').hidden = false;
+    var box = $('pages'); box.textContent = ''; var note = document.createElement('p'); note.className = 'note'; note.textContent = 'Loading the pages…'; box.appendChild(note);
+    drawPages().catch(function () {
+      box.textContent = '';
+      var p = document.createElement('p'); p.className = 'note'; p.textContent = 'This browser cannot show the pages here. ';
+      var a = document.createElement('a'); a.className = 'btn primary'; a.textContent = 'Open the PDF'; a.href = state.objectUrl; a.target = '_blank'; p.appendChild(a); box.appendChild(p);
+    });
+    var timer = null, lastWidth = window.innerWidth;                       // draw again when the phone turns
+    window.addEventListener('resize', function () {
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth; clearTimeout(timer); timer = setTimeout(function () { drawPages().catch(function () { }); }, 250);
+    });
+  }
+
   $('print').addEventListener('click', function () {
+    if (state.reader) { if (state.objectUrl) window.open(state.objectUrl, '_blank'); return; }
     try { $('frame').contentWindow.focus(); $('frame').contentWindow.print(); }
     catch (e) { if (state.objectUrl) window.open(state.objectUrl, '_blank'); }
   });
