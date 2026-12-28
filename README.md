@@ -141,3 +141,7 @@ Each device that turns on notifications is saved with the role chosen at the top
 The **PDF** button in the list and **Open statement (PDF)** in the party panel open `statement.html?party=NAME`. It shows the statement PDF with these buttons: **Share** (the share window of the phone or of Windows, with the PDF file; only where the browser can share files), **WhatsApp** and **Email** (a message with a Drive link, made through the Apps Script, version 5 or newer), **Copy link**, **Download**, **Print** and **Back**. The link buttons need a role chosen on the dashboard.
 
 On phones (and in browsers with no PDF viewer inside a page), the statement viewer draws the pages with **pdf.js** (Mozilla, Apache 2.0 licence, files in `public/vendor/pdfjs/`). On a computer the viewer of the browser is used.
+
+## ZIP of statement PDFs
+
+The button **Download PDFs (ZIP)** (left filter panel, under Agent, State and City) makes one ZIP file with the statement PDF of every party in the current list. All filters count, so you can choose Agent, State, City, or any other filter first. The page asks for the PDFs 5 at a time and makes the ZIP in the browser (keep the page open). A second click stops the run. A party without a statement is named in `_not_made.txt` inside the ZIP.

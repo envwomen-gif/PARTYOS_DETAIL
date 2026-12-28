@@ -17,13 +17,16 @@ const RED_TOKEN = /TD|DIS/i;
 const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 const money = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-let cache = { at: 0, rows: null };
+let cache = { at: 0, rows: null, pending: null };
 
-/** The Data tab rows. Kept for 60 seconds, so a bulk run reads the sheet once. */
+/** The Data tab rows. Kept for 60 seconds, so a bulk run reads the sheet once (parallel calls share one read). */
 async function cachedRows() {
   if (cache.rows && Date.now() - cache.at < 60000) return cache.rows;
-  cache = { at: Date.now(), rows: await loadRows() };
-  return cache.rows;
+  if (!cache.pending) {
+    cache.pending = loadRows().then((rows) => { cache = { at: Date.now(), rows, pending: null }; return rows; },
+      (error) => { cache.pending = null; throw error; });
+  }
+  return cache.pending;
 }
 
 const istNow = () => new Date(Date.now() + 5.5 * 3600 * 1000);

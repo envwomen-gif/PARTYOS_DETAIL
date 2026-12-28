@@ -411,3 +411,4 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
 @media (max-width: 700px) {
   table.bills td[data-c="due"]:empty::before, table.bills td[data-c="date"]:empty::before { content: none; }
 }
+.zip-btn { width: 100%; margin-top: 8px; }

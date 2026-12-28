@@ -527,6 +527,7 @@
     });
 
     $('pageInfo').textContent = total ? 'Showing ' + (S.page * PAGE_SIZE + 1) + '–' + (S.page * PAGE_SIZE + slice.length) + ' of ' + plural(total, 'party').replace('partys', 'parties') : '';
+    var zb = $('zipBtn'); if (zb && !S.zipRun) zb.textContent = total ? 'Download PDFs (ZIP) · ' + plural(total, 'party').replace('partys', 'parties') : 'Download PDFs (ZIP)';
     var done = $('sideDone'); if (done) done.textContent = total ? 'Show ' + plural(total, 'party').replace('partys', 'parties') : 'No party matches';
     var ms = $('mSort'); if (ms && [].some.call(ms.options, function (o) { return o.value === S.sort.key; })) ms.value = S.sort.key;
     $('prev').disabled = S.page === 0;
@@ -1478,6 +1479,7 @@
     $('fCity').addEventListener('change', function () { S.city = this.value; S.page = 0; update(); });
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('fMail').addEventListener('change', function () { S.noMail = this.checked; S.page = 0; update(); });
+    $('zipBtn').addEventListener('click', downloadZip);
     $('fNoAgent').addEventListener('change', function () { S.noAgent = this.checked; S.page = 0; update(); });
     $('clear').addEventListener('click', resetFilters);
     $('fWa').addEventListener('change', function () { S.noWa = this.checked; S.page = 0; update(); });
@@ -1746,6 +1748,88 @@
     }).catch(function (e) {
       S.pushState = 'fail';
       if (verbose) toast('Notifications', e.message || 'This device could not be registered.', '');
+    });
+  }
+
+  /* ---------- ZIP of statement PDFs ---------- */
+  var CRC_TABLE = null;
+  function crc32(bytes) {
+    if (!CRC_TABLE) { CRC_TABLE = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_TABLE[n] = c >>> 0; } }
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 255] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+  /** A ZIP file with the files stored as they are (PDF files are already small). files: [{ name, data: Uint8Array }]. */
+  function makeZip(files) {
+    var enc = new TextEncoder(), parts = [], central = [], offset = 0, now = new Date();
+    var dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    var dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    files.forEach(function (f) {
+      var name = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+      var local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true); local.setUint16(8, 0, true);
+      local.setUint16(10, dosTime, true); local.setUint16(12, dosDate, true); local.setUint32(14, crc, true);
+      local.setUint32(18, size, true); local.setUint32(22, size, true); local.setUint16(26, name.length, true); local.setUint16(28, 0, true);
+      parts.push(local.buffer, name, f.data);
+      var cen = new DataView(new ArrayBuffer(46));
+      cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true); cen.setUint16(10, 0, true);
+      cen.setUint16(12, dosTime, true); cen.setUint16(14, dosDate, true); cen.setUint32(16, crc, true);
+      cen.setUint32(20, size, true); cen.setUint32(24, size, true); cen.setUint16(28, name.length, true);
+      cen.setUint32(42, offset, true);
+      central.push(cen.buffer, name);
+      offset += 30 + name.length + size;
+    });
+    var cdSize = central.reduce(function (t, p) { return t + (p.byteLength != null ? p.byteLength : p.length); }, 0);
+    var end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob(parts.concat(central, [end.buffer]), { type: 'application/zip' });
+  }
+
+  /**
+   * Downloads the statement PDFs of all parties in the list (the filters of the page are used, for example Agent, State and City)
+   * as one ZIP file. The PDFs are fetched 5 at a time, and the ZIP is made in the browser.
+   */
+  function downloadZip() {
+    var btn = $('zipBtn'), note = $('zipNote');
+    if (S.zipRun) { S.zipStop = true; note.textContent = 'Stopping…'; return; }          // a second click stops the run
+    var names = S.parties.map(function (p) { return p.name; });
+    if (!names.length) { note.textContent = 'No party in the list.'; return; }
+    if (names.length > 600 && !confirm('This makes ' + names.length + ' PDFs. It can take some minutes. Continue?')) return;
+
+    S.zipRun = true; S.zipStop = false;
+    var files = [], failed = [], used = {}, next = 0, done = 0, today = new Date().toISOString().slice(0, 10);
+    var setBtn = function () { btn.textContent = 'Stop (' + done + ' of ' + names.length + ')'; note.textContent = 'Making the ZIP file… keep this page open.'; };
+    setBtn();
+
+    var worker = function () {
+      if (S.zipStop || next >= names.length) return Promise.resolve();
+      var name = names[next++];
+      return fetch('/api/statement?party=' + encodeURIComponent(name)).then(function (r) {
+        if (!r.ok) throw new Error('failed');
+        var file = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'statement.pdf';
+        return r.arrayBuffer().then(function (buf) {
+          var base = file.replace(/\.pdf$/i, ''), unique = base, i = 2;
+          while (used[unique.toLowerCase()]) unique = base + '_' + i++;
+          used[unique.toLowerCase()] = 1;
+          files.push({ name: unique + '.pdf', data: new Uint8Array(buf) });
+        });
+      }).catch(function () { failed.push(name); }).then(function () { done++; setBtn(); return worker(); });
+    };
+
+    var workers = []; for (var w = 0; w < 5; w++) workers.push(worker());
+    Promise.all(workers).then(function () {
+      var stopped = S.zipStop;
+      S.zipRun = false; S.zipStop = false; btn.textContent = 'Download PDFs (ZIP)'; renderTable();
+      if (!files.length) { note.textContent = stopped ? 'Stopped. No file was made.' : 'No PDF could be made. ' + (failed.length ? failed.length + ' failed.' : ''); return; }
+      if (failed.length) files.push({ name: '_not_made.txt', data: new TextEncoder().encode('These parties have no statement:\r\n' + failed.join('\r\n') + '\r\n') });
+      files.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+      var part = [S.agent, S.state, S.city].filter(Boolean).join('_').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'all';
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(makeZip(files)); a.download = 'statements_' + part + '_' + today + '.zip';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      note.textContent = (stopped ? 'Stopped. ' : '') + (files.length - (failed.length ? 1 : 0)) + ' PDF files are in the ZIP file.' + (failed.length ? ' ' + failed.length + ' failed (see _not_made.txt in the ZIP).' : '');
     });
   }
 
