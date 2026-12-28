@@ -517,12 +517,16 @@
       var waiting = requestsOf(p.k).filter(function (x) { return x.waiting; }).map(function (x) { return x.assign; });
       if (waiting.length) { var wb = el('div'); wb.appendChild(el('span', 'badge amber', 'Waiting for ' + waiting.filter(function (n, i) { return waiting.indexOf(n) === i; }).join(', '))); ac.appendChild(wb); }
       tr.appendChild(ac);
+      // The phone shows each row as a card. The cells are placed by these names.
+      ['sel', 'name', 'overdue', 'bal', 'oldest', 'agent', 'pdf', 'follow', 'accrem'].forEach(function (k, i) { if (tr.children[i]) tr.children[i].dataset.c = k; });
       tr.addEventListener('click', function () { openParty(p.k); });
       tr.addEventListener('keydown', function (e) { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openParty(p.k); } });
       body.appendChild(tr);
     });
 
     $('pageInfo').textContent = total ? 'Showing ' + (S.page * PAGE_SIZE + 1) + '–' + (S.page * PAGE_SIZE + slice.length) + ' of ' + plural(total, 'party').replace('partys', 'parties') : '';
+    var done = $('sideDone'); if (done) done.textContent = total ? 'Show ' + plural(total, 'party').replace('partys', 'parties') : 'No party matches';
+    var ms = $('mSort'); if (ms && [].some.call(ms.options, function (o) { return o.value === S.sort.key; })) ms.value = S.sort.key;
     $('prev').disabled = S.page === 0;
     $('next').disabled = S.page >= pages - 1;
 
@@ -1492,8 +1496,21 @@
       var op = S.open && findParty(S.open); if (op) renderDrawer(op);
       update();
     });
-    $('filtersToggle').addEventListener('click', function () {
-      var open = $('side').classList.toggle('open'); this.setAttribute('aria-expanded', open ? 'true' : 'false');
+    // Filters: on a phone the panel is a full-screen sheet, so it is visible wherever the page is scrolled.
+    var setSheet = function (open) {
+      $('side').classList.toggle('open', open);
+      $('filtersToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+      document.body.classList.toggle('sheet-open', open && window.innerWidth <= 1000);
+      if (open) $('side').scrollTop = 0;
+    };
+    $('filtersToggle').addEventListener('click', function () { setSheet(!$('side').classList.contains('open')); });
+    $('fabFilters').addEventListener('click', function () { setSheet(true); });
+    $('sideClose').addEventListener('click', function () { setSheet(false); });
+    $('sideDone').addEventListener('click', function () { setSheet(false); window.scrollTo({ top: $('parties').offsetTop - 8, behavior: 'smooth' }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('side').classList.contains('open') && window.innerWidth <= 1000) setSheet(false); });
+    window.addEventListener('resize', function () { if (window.innerWidth > 1000) document.body.classList.remove('sheet-open'); });
+    $('mSort').addEventListener('change', function () {
+      var k = this.value; S.sort = { key: k, dir: (k === 'name' || k === 'follow') ? 1 : -1 }; S.page = 0; compute(); renderTable();
     });
     $('export').addEventListener('click', exportCsv);
     $('selSend').addEventListener('click', function () { sendQueue(itemsFor(selectedParties())); });
@@ -1725,18 +1742,77 @@
     });
   }
 
+  /* ---------- install on a phone ---------- */
+  function isMobileDevice() {
+    if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  }
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  }
+
+  /** Steps to install on a phone. On a computer the window also shows a QR code to open the app on the phone. */
+  function openInstallDialog(installNow) {
+    var box = $('installBox'), dlg = $('installDlg'), url = location.origin + '/', phone = isMobileDevice();
+    var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    box.textContent = '';
+    var h = el('h2', '', phone ? 'Install on this phone' : 'Install on your phone'); h.id = 'installTitle'; box.appendChild(h);
+    box.appendChild(el('p', 'muted small', 'The app opens like any other app, from the home screen, and it shows notifications.'));
+
+    if (!phone && typeof qrcode === 'function') {
+      var qrBox = el('div', 'qr'), q = qrcode(0, 'M');
+      q.addData(url); q.make();
+      qrBox.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });      // the drawing comes from the library and holds no text from outside
+      var svg = qrBox.querySelector('svg'); if (svg) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'QR code to open the app on a phone'); }
+      box.appendChild(qrBox);
+      box.appendChild(el('p', 'small center', 'Scan this code with the camera of your phone.'));
+    }
+
+    var steps = function (title, items) {
+      var sec = el('section', 'steps'); sec.appendChild(el('h3', '', title));
+      var ol = el('ol'); items.forEach(function (t) { ol.appendChild(el('li', '', t)); }); sec.appendChild(ol); box.appendChild(sec);
+    };
+    if (!phone || !ios) steps('Android (Chrome)', ['Open the link in Chrome.', 'Tap the menu (three dots).', 'Tap "Install app" or "Add to Home screen".', 'Open the app, choose your role and allow notifications.']);
+    if (!phone || ios) steps('iPhone (Safari)', ['Open the link in Safari. Other browsers cannot install the app on iPhone.', 'Tap the Share button.', 'Tap "Add to Home Screen", then "Add".', 'Open the app from the home screen, choose your role and allow notifications. Popups work on iPhone only after this step (iOS 16.4 or newer).']);
+    box.appendChild(el('p', 'muted small', 'The first time, you may have to sign in to Vercel.'));
+
+    var acts = el('div', 'mail-actions');
+    if (phone && installNow && !ios) { var now = el('button', 'btn primary', 'Install now'); now.type = 'button'; now.addEventListener('click', function () { dlg.close(); installNow(); }); acts.appendChild(now); }
+    var copy = el('button', 'btn', 'Copy link'); copy.type = 'button';
+    copy.addEventListener('click', function () {
+      var done = function () { copy.textContent = 'Link copied'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy this link:', url); });
+      else window.prompt('Copy this link:', url);
+    });
+    var close = el('button', 'btn', 'Close'); close.type = 'button'; close.addEventListener('click', function () { dlg.close(); });
+    acts.appendChild(copy); acts.appendChild(close); box.appendChild(acts);
+    dlg.showModal();
+  }
+
   function setupApp() {
     $('bell').addEventListener('click', function () { if ($('alerts').hidden) openAlerts(); else closeAlerts(); });
     $('alertsClose').addEventListener('click', closeAlerts);
     document.addEventListener('click', function (e) { if (!$('alerts').hidden && !e.target.closest('.bell-wrap')) closeAlerts(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('alerts').hidden) { closeAlerts(); $('bell').focus(); } });
 
-    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvent = e; $('install').hidden = false; });
-    window.addEventListener('appinstalled', function () { installEvent = null; $('install').hidden = true; });
-    $('install').addEventListener('click', function () {
-      if (!installEvent) return;
-      installEvent.prompt(); installEvent.userChoice.then(function () { installEvent = null; $('install').hidden = true; });
-    });
+    // Install buttons. "Install for PC" shows on a computer when the browser can install the app.
+    // "Install for mobile" is always there (until the app is installed): it installs at once on Android, or shows the steps and a QR code.
+    var phone = isMobileDevice();
+    var refreshInstall = function () {
+      var inst = isStandalone();
+      $('installMobile').hidden = inst;
+      $('install').hidden = inst || phone || !installEvent;
+    };
+    var runPrompt = function () {
+      if (!installEvent) return Promise.resolve(false);
+      installEvent.prompt();
+      return installEvent.userChoice.then(function () { installEvent = null; refreshInstall(); return true; });
+    };
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvent = e; refreshInstall(); });
+    window.addEventListener('appinstalled', function () { installEvent = null; refreshInstall(); });
+    $('install').addEventListener('click', runPrompt);
+    $('installMobile').addEventListener('click', function () { if (phone && installEvent) runPrompt(); else openInstallDialog(runPrompt); });
+    refreshInstall();
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').then(function (r) { swReg = r; }).catch(function () { });

@@ -279,3 +279,111 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
 .flabel.sub { margin-top: 10px; text-transform: none; font-size: 12.5px; letter-spacing: 0; }
 .pdf-link { display: inline-block; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); font-weight: 700; font-size: 12.5px; color: var(--accent); text-decoration: none; background: var(--card); }
 .pdf-link:hover, .pdf-link:focus-visible { border-color: var(--accent); text-decoration: underline; }
+
+/* ======================================================================
+   Phone and tablet. The same page, built for thumbs:
+   - a short header, not sticky
+   - two small cards per row for the figures
+   - the party list as cards, not a wide table
+   - the filters as a full-screen sheet, with a button that is always near the thumb
+   ====================================================================== */
+.msort, .fab { display: none; }
+.side-done { display: none; }
+.side-btns { display: inline-flex; gap: 6px; align-items: center; }
+.install-mobile { color: var(--accent); border-color: var(--accent); }
+
+#installDlg { width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--fg); }
+#installDlg::backdrop { background: rgba(10, 8, 20, .55); }
+#installBox h2 { margin: 0 0 4px; font-size: 19px; }
+#installBox .qr { width: 188px; margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
+#installBox .qr svg { display: block; width: 100%; height: auto; }
+#installBox .center { text-align: center; margin: 0 0 8px; }
+#installBox .steps { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+#installBox .steps h3 { margin: 0 0 4px; font-size: 14px; }
+#installBox .steps ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+#installBox .mail-actions { margin-top: 14px; }
+
+@media (max-width: 1000px) {
+  .side.open { display: flex; flex-direction: column; gap: 14px; position: fixed; inset: 0; z-index: 70; max-height: none; overflow-y: auto; border: 0; border-radius: 0;
+    padding: 0 16px calc(96px + env(safe-area-inset-bottom)); background: var(--bg); box-shadow: none; }
+  .side.open .side-head { position: sticky; top: 0; z-index: 2; padding: calc(12px + env(safe-area-inset-top)) 0 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .side.open .side-done { display: block; position: fixed; left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 71; min-height: 50px; font-size: 16px; box-shadow: 0 8px 24px rgba(20, 16, 40, .35); }
+  body.sheet-open { overflow: hidden; }
+  .fab { display: inline-flex; align-items: center; position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 30; min-height: 48px; padding: 0 20px; border-radius: 999px;
+    border: 0; background: var(--accent); color: var(--accent-fg); font-family: inherit; font-weight: 700; font-size: 15px; box-shadow: 0 8px 24px rgba(20, 16, 40, .35); cursor: pointer; }
+  body.sheet-open .fab { display: none; }
+  .layout { padding: 10px; }
+}
+
+@media (max-width: 700px) {
+  body { -webkit-text-size-adjust: 100%; }
+  /* Touch targets of at least 44 px, and 16 px text in fields so that the phone does not zoom in. */
+  .btn, select, input[type="search"], input[type="text"], input[type="date"], input[type="number"], input[type="tel"], textarea { min-height: 44px; font-size: 16px; }
+  .mini, .btn.small { min-height: 40px; font-size: 14px; }
+  input[type="checkbox"] { width: 22px; height: 22px; }
+
+  .top { position: static; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; gap: 8px; backdrop-filter: none; }
+  .brand h1 { font-size: 20px; }
+  .brand p { font-size: 12px; margin: 2px 0 0; }
+  .top-actions { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .top-actions .btn { width: 100%; padding-left: 4px; padding-right: 4px; }
+  .role-pick, .install-mobile, #install { grid-column: 1 / -1; }
+  .role-pick select { width: 100%; }
+  .bell-wrap { display: block; }
+  .bell-wrap .btn { width: 100%; }
+  .alerts { position: fixed; left: 8px; right: 8px; top: 8px; width: auto; max-height: calc(100vh - 16px); }
+  .banner { margin: 8px 10px 0; }
+
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi { padding: 10px 12px; border-radius: 14px; }
+  .kpi .label { font-size: 11px; }
+  .kpi .value { font-size: 21px; }
+  .kpi .sub { font-size: 11px; }
+  .card { padding: 12px; border-radius: 14px; }
+  .scope { padding: 8px 12px; font-size: 13px; }
+
+  .list-head { gap: 8px; }
+  .msort { display: grid; gap: 4px; margin: 4px 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .msort select { width: 100%; }
+  .table-wrap { border: 0; max-height: none; overflow: visible; border-radius: 0; }
+  #table, #table tbody { display: block; }
+  #table thead { display: none; }
+  #table tbody { display: grid; gap: 10px; }
+  #table tbody tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-areas: "sel name overdue" "sel name oldest" ". agent pdf" ". follow follow" ". accrem accrem";
+    gap: 4px 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
+  #table tbody tr:hover { background: var(--card); }
+  #table tbody tr.critical { border-left: 4px solid var(--red); }
+  #table td { display: block; padding: 0; border: 0; min-width: 0; }
+  #table td.num { text-align: right; }
+  #table td.empty { grid-column: 1 / -1; padding: 16px 4px; text-align: center; color: var(--muted); }
+  #table td[data-c="sel"] { grid-area: sel; padding-top: 2px; }
+  #table td[data-c="name"] { grid-area: name; }
+  #table td[data-c="overdue"] { grid-area: overdue; font-weight: 700; font-size: 16px; }
+  #table td[data-c="oldest"] { grid-area: oldest; font-size: 13px; }
+  #table td[data-c="oldest"]::after { content: " overdue"; font-size: 11px; font-weight: 400; color: var(--muted); }
+  #table td[data-c="bal"] { display: none; }
+  #table td[data-c="agent"] { display: block; grid-area: agent; font-size: 12px; color: var(--muted); align-self: center; }
+  #table td[data-c="pdf"] { display: block; grid-area: pdf; justify-self: end; }
+  #table td[data-c="follow"] { grid-area: follow; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  #table td[data-c="accrem"] { grid-area: accrem; }
+  #table td[data-c="follow"]::before, #table td[data-c="accrem"]::before { display: block; margin-bottom: 2px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  #table td[data-c="follow"]::before { content: "Sales remark"; }
+  #table td[data-c="accrem"]::before { content: "Accounts remark"; }
+  #table td .remark-cell { max-width: none; -webkit-line-clamp: 3; font-size: 13px; }
+  .pdf-link { min-height: 40px; display: inline-flex; align-items: center; padding: 0 16px; }
+  .pager { position: sticky; bottom: 0; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); background: var(--card); }
+  .pager .btn { min-width: 96px; }
+
+  .toasts { left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom)); width: auto; }
+  .toast-main { padding: 10px 34px 10px 12px; }
+  .selbar { bottom: calc(72px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  .runbar { bottom: calc(72px + env(safe-area-inset-bottom)); }
+
+  .drawer { width: 100%; }
+  .drawer-head { padding: calc(12px + env(safe-area-inset-top)) 14px 12px; }
+  .drawer-body { padding: 12px 14px calc(40px + env(safe-area-inset-bottom)); }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .contact a, .wa-chip { min-height: 40px; display: inline-flex; align-items: center; }
+  .rem-grid { grid-template-columns: 1fr; }
+  #mailDlg, #installDlg { padding: 14px; }
+}

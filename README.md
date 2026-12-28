@@ -130,3 +130,8 @@ Each device that turns on notifications is saved with the role chosen at the top
 - **Accounts (Namita, Sanika, Anisha):** a popup at once when a sales remark names that person in "Send to accounts", and at 10:00 and 16:00 the list of parties that still wait for that person. A party leaves the list after that person adds an accounts remark.
 - The same lists show in the bell of the page.
 - `/api/notify?dry=1` (with the CRON_SECRET) shows the message of each role without sending.
+
+## Phone and install
+
+- **Install for PC** (header, only where the browser can install the app) and **Install for mobile**. On Android the second button installs at once. On a computer or on iPhone it opens a window with the steps and a QR code of the app link (the QR library is `public/vendor/qrcode.js`, MIT licence).
+- On a phone (width up to 700 px) the page has a short header, two figures per row, the party list as cards with a sort box, a full-screen filter sheet (button **Filters** at the bottom right) and fields of 44 px height.
