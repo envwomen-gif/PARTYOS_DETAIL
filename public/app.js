@@ -25,7 +25,7 @@
   var S = {
     rows: [], remarks: [], acc: [], role: localStorage.getItem('partyos.role') || '', configured: true, fetchedAt: 0,
     mode: 'work', card: '', seg: 'all', q: '', agent: '', state: '', city: '', bucket: '',
-    overdueOnly: true, followOnly: false, noWa: false, noMail: false,
+    overdueOnly: true, followOnly: false, noWa: false, noMail: false, noAgent: false,
     f: { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' },
     sort: { key: 'overdue', dir: -1 }, page: 0, open: null, parties: [], today: 0,
     wa: {}, sel: {}, ext: false, extChecked: false, run: null, logged: {}
@@ -256,6 +256,7 @@
       var lr = latest.byParty[p.k];
       if (S.f.rstat === '__none' ? lr : (S.f.rstat && !(lr && lr.status === S.f.rstat))) return false;
       if (S.noMail && partyEmails(p).length) return false;                // only parties with no email address
+      if (S.noAgent && String(p.agent || '').trim()) return false;        // only parties with no agent
       if (S.f.ract) {                                                      // sales remark and follow-up
         var lr2 = latest.byParty[p.k], fu = lr2 && lr2.followup ? dayNum(lr2.followup) : null;
         var okS = { none: !lr2, today: !!latest.done[p.k], notoday: !latest.done[p.k],
@@ -1322,14 +1323,14 @@
 
   /** Put every control back to the state that S holds. */
   function syncControls() {
-    $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fWa').checked = S.noWa; $('fMail').checked = S.noMail;
+    $('q').value = S.q; $('fOverdue').checked = S.overdueOnly; $('fWa').checked = S.noWa; $('fMail').checked = S.noMail; $('fNoAgent').checked = S.noAgent;
     $('fAge').value = S.bucket;
     $('fDaysMin').value = S.f.dMin; $('fDaysMax').value = S.f.dMax; $('fDueFrom').value = S.f.dueFrom; $('fDueTo').value = S.f.dueTo;
     $('fMinOd').value = S.f.minOd; $('fRact').value = S.f.ract; $('fAcc').value = S.f.acc; $('fRef').value = S.f.ref;
   }
   function resetFilters() {
     S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null;
-    S.overdueOnly = defaultOverdueOnly(); S.followOnly = false; S.noWa = false; S.noMail = false; S.page = 0;
+    S.overdueOnly = defaultOverdueOnly(); S.followOnly = false; S.noWa = false; S.noMail = false; S.noAgent = false; S.page = 0;
     S.f = { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' };
     fillFilters(); syncControls(); update();
   }
@@ -1389,6 +1390,7 @@
     if (f.ract) parts.push('Sales: ' + { none: 'no remark yet', today: 'remark added today', notoday: 'no remark today', due: 'follow-up due', later: 'follow-up in the future', nodate: 'remark without follow-up date' }[f.ract]);
     if (S.followOnly) parts.push('Follow-up due');
     if (S.noMail) parts.push('No email address');
+    if (S.noAgent) parts.push('No agent');
     if (S.noWa) parts.push('No number in the Whatsapp tab');
     $('fAge').value = S.bucket;
     box.hidden = parts.length === 0;
@@ -1473,6 +1475,7 @@
     $('fCity').addEventListener('change', function () { S.city = this.value; S.page = 0; update(); });
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('fMail').addEventListener('change', function () { S.noMail = this.checked; S.page = 0; update(); });
+    $('fNoAgent').addEventListener('change', function () { S.noAgent = this.checked; S.page = 0; update(); });
     $('clear').addEventListener('click', resetFilters);
     $('fWa').addEventListener('change', function () { S.noWa = this.checked; S.page = 0; update(); });
     $('fAge').addEventListener('change', function () { setBucket(this.value); });
