@@ -528,6 +528,7 @@
 
     $('pageInfo').textContent = total ? 'Showing ' + (S.page * PAGE_SIZE + 1) + '–' + (S.page * PAGE_SIZE + slice.length) + ' of ' + plural(total, 'party').replace('partys', 'parties') : '';
     var zb = $('zipBtn'); if (zb && !S.zipRun) zb.textContent = total ? 'Download PDFs (ZIP) · ' + plural(total, 'party').replace('partys', 'parties') : 'Download PDFs (ZIP)';
+    var ab = $('agentBtn'); if (ab && !S.agentRun) ab.textContent = S.agent ? 'Download agent PDF · ' + S.agent : 'Download all agents (ZIP)';
     var done = $('sideDone'); if (done) done.textContent = total ? 'Show ' + plural(total, 'party').replace('partys', 'parties') : 'No party matches';
     var ms = $('mSort'); if (ms && [].some.call(ms.options, function (o) { return o.value === S.sort.key; })) ms.value = S.sort.key;
     $('prev').disabled = S.page === 0;
@@ -1480,6 +1481,7 @@
     $('fOverdue').addEventListener('change', function () { S.overdueOnly = this.checked; S.page = 0; compute(); renderTable(); });
     $('fMail').addEventListener('change', function () { S.noMail = this.checked; S.page = 0; update(); });
     $('zipBtn').addEventListener('click', downloadZip);
+    $('agentBtn').addEventListener('click', downloadAgents);
     $('fNoAgent').addEventListener('change', function () { S.noAgent = this.checked; S.page = 0; update(); });
     $('clear').addEventListener('click', resetFilters);
     $('fWa').addEventListener('change', function () { S.noWa = this.checked; S.page = 0; update(); });
@@ -1830,6 +1832,77 @@
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
       note.textContent = (stopped ? 'Stopped. ' : '') + (files.length - (failed.length ? 1 : 0)) + ' PDF files are in the ZIP file.' + (failed.length ? ' ' + failed.length + ' failed (see _not_made.txt in the ZIP).' : '');
+    });
+  }
+
+  /* ---------- agent report (all parties of one agent in one PDF) ---------- */
+  function saveFile(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }
+  function fileNameOf(response, fallback) { return (/filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '') || [])[1] || fallback; }
+
+  /**
+   * With an agent chosen: one PDF with all parties of that agent (same layout as the accounts software: contact block, bills,
+   * "Total (INR)" for each party, then SUB TOTAL and GRAND TOTAL).
+   * With no agent chosen: a ZIP with one such PDF for each agent, and one PDF with all agents.
+   */
+  function downloadAgents() {
+    var btn = $('agentBtn'), note = $('agentNote');
+    if (S.agentRun) { S.agentStop = true; note.textContent = 'Stopping…'; return; }
+
+    if (S.agent) {
+      S.agentRun = true; btn.disabled = true; btn.textContent = 'Making the PDF…'; note.textContent = '';
+      fetch('/api/agent-statement?agent=' + encodeURIComponent(S.agent === '(No agent)' ? '__none' : S.agent)).then(function (r) {
+        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'The PDF could not be made.'); });
+        var name = fileNameOf(r, 'agent_outstanding.pdf');
+        return r.blob().then(function (b) { saveFile(b, name); note.textContent = 'Saved ' + name + '.'; });
+      }).catch(function (e) { note.textContent = 'Not made: ' + e.message; })
+        .then(function () { S.agentRun = false; btn.disabled = false; renderTable(); });
+      return;
+    }
+
+    // All agents of the chosen agent group (All, Local or Outstation).
+    var seen = {}, agents = [], hasNone = false;
+    S.rows.forEach(function (r) {
+      if (S.seg === 'local' && !r.local) return;
+      if (S.seg === 'out' && r.local) return;
+      var a = String(r.ag || '').trim();
+      if (!a) { hasNone = true; return; }
+      if (!seen[a.toUpperCase()]) { seen[a.toUpperCase()] = 1; agents.push(a); }
+    });
+    agents.sort(); if (hasNone) agents.push('__none');
+    var jobs = agents.slice(); if (S.seg === 'all') jobs.push('__all');
+    if (!jobs.length) { note.textContent = 'No agent in the data.'; return; }
+
+    S.agentRun = true; S.agentStop = false;
+    var files = [], failed = [], used = {}, next = 0, done = 0;
+    var setBtn = function () { btn.textContent = 'Stop (' + done + ' of ' + jobs.length + ')'; note.textContent = 'Making the PDFs… keep this page open.'; };
+    setBtn();
+    var worker = function () {
+      if (S.agentStop || next >= jobs.length) return Promise.resolve();
+      var job = jobs[next++];
+      return fetch('/api/agent-statement?agent=' + encodeURIComponent(job)).then(function (r) {
+        if (!r.ok) throw new Error('failed');
+        var file = fileNameOf(r, 'agent.pdf');
+        return r.arrayBuffer().then(function (buf) {
+          var base = file.replace(/\.pdf$/i, ''), unique = base, i = 2;
+          while (used[unique.toLowerCase()]) unique = base + '_' + i++;
+          used[unique.toLowerCase()] = 1;
+          files.push({ name: unique + '.pdf', data: new Uint8Array(buf) });
+        });
+      }).catch(function () { failed.push(job === '__none' ? '(No agent)' : job === '__all' ? 'All agents' : job); }).then(function () { done++; setBtn(); return worker(); });
+    };
+    Promise.all([worker(), worker(), worker()]).then(function () {
+      var stopped = S.agentStop;
+      S.agentRun = false; S.agentStop = false; renderTable();
+      if (!files.length) { note.textContent = stopped ? 'Stopped. No file was made.' : 'No PDF could be made.'; return; }
+      if (failed.length) files.push({ name: '_not_made.txt', data: new TextEncoder().encode('These agents have no report:\r\n' + failed.join('\r\n') + '\r\n') });
+      files.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+      saveFile(makeZip(files), 'agent_reports_' + new Date().toISOString().slice(0, 10) + '.zip');
+      note.textContent = (stopped ? 'Stopped. ' : '') + (files.length - (failed.length ? 1 : 0)) + ' PDF files are in the ZIP file.' + (failed.length ? ' ' + failed.length + ' failed (see _not_made.txt).' : '');
     });
   }
 

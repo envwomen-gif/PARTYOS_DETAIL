@@ -145,3 +145,11 @@ On phones (and in browsers with no PDF viewer inside a page), the statement view
 ## ZIP of statement PDFs
 
 The button **Download PDFs (ZIP)** (left filter panel, under Agent, State and City) makes one ZIP file with the statement PDF of every party in the current list. All filters count, so you can choose Agent, State, City, or any other filter first. The page asks for the PDFs 5 at a time and makes the ZIP in the browser (keep the page open). A second click stops the run. A party without a statement is named in `_not_made.txt` inside the ZIP.
+
+## Agent report PDF
+
+The button under **Download PDFs (ZIP)** has two modes:
+- **An agent is selected:** one PDF with all parties of that agent, in the layout of the accounts software: agent name on each page, each party with contact block and bills, `Total (INR)` for each party, then `SUB TOTAL` and `GRAND TOTAL`. Address: `/api/agent-statement?agent=NAME`.
+- **No agent is selected:** a ZIP with one PDF for each agent, and one PDF with all agents (`agent=__all`). The agent group (All, Local, Outstation) limits the agents.
+
+The report uses all bills of the agent's parties in the Data tab. The filters of the page (for example Overdue only) do not change it. Phone numbers that the sheet shows with thousand separators ("9,810,006,997") are read as plain numbers.

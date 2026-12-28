@@ -48,6 +48,11 @@ function hasBills(table) {
   return table.slice(1).some((r) => clean(r[a]) && clean(r[d]) && !/^total\s+for\b/i.test(clean(r[a])));
 }
 
+/** A phone number that the sheet shows with thousand separators ("9,810,006,997") is the number "9810006997". */
+function plainNumber(text) {
+  return /^\d{1,3}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text;
+}
+
 /** Reads the Data tab and returns the bill rows. */
 async function loadRows() {
     let table = await fetchTab('Data');
@@ -102,8 +107,8 @@ async function loadRows() {
         ar: get(r, 'area'),
         ci: get(r, 'city'),
         st: get(r, 'state'),
-        ph: get(r, 'phone'),
-        mo: get(r, 'mobile'),
+        ph: plainNumber(get(r, 'phone')),
+        mo: plainNumber(get(r, 'mobile')),
         cp: get(r, 'person'),
         em: get(r, 'email'),
         // Column W is named "MSME No" but it can hold a second email. Only a value with "@" is used.
