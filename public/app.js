@@ -13,7 +13,8 @@
     { id: 'notdue', label: '0 – 30 days', min: -Infinity, max: 30, tone: 'var(--green)' },   // also the parties with no overdue bill
     { id: 'b60', label: '31 – 60 days', min: 31, max: 60, tone: '#c9822b' },
     { id: 'b90', label: '61 – 90 days', min: 61, max: 90, tone: '#d4572f' },
-    { id: 'b180', label: '91 – 180 days', min: 91, max: 180, tone: '#c4262e' },
+    { id: 'b120', label: '91 – 120 days', min: 91, max: 120, tone: '#c4262e' },
+    { id: 'b180', label: '121 – 180 days', min: 121, max: 180, tone: '#b41d27' },
     { id: 'b360', label: '181 – 360 days', min: 181, max: 360, tone: '#a3151f' },
     { id: 'b360p', label: 'Over 360 days', min: 361, max: Infinity, tone: '#6e0d14' }
   ];
@@ -139,6 +140,8 @@
   function roleBy() { return S.role === 'admin' ? 'Admin' : S.role === 'sales' ? 'Trisha' : ACCOUNTS_TEAM.indexOf(S.role) !== -1 ? S.role : ''; }
   /** Default view: Admin opens the Standard view. Every other role (and no role) opens the Action queue. */
   function defaultMode() { return S.role === 'admin' ? 'normal' : 'work'; }
+  /** "Overdue only" is ticked by default. Admin starts with all parties. */
+  function defaultOverdueOnly() { return S.role !== 'admin'; }
   function setMode(mode) {
     S.mode = mode; S.page = 0;
     Array.prototype.forEach.call($('mode').children, function (x) { x.setAttribute('aria-checked', x.dataset.mode === mode ? 'true' : 'false'); });
@@ -1321,7 +1324,7 @@
   }
   function resetFilters() {
     S.q = ''; S.agent = ''; S.state = ''; S.city = ''; S.bucket = ''; S.card = ''; S.savedOverdueOnly = null;
-    S.overdueOnly = true; S.followOnly = false; S.noWa = false; S.noMail = false; S.page = 0;
+    S.overdueOnly = defaultOverdueOnly(); S.followOnly = false; S.noWa = false; S.noMail = false; S.page = 0;
     S.f = { doc: '', ref: '', dMin: '', dMax: '', dueFrom: '', dueTo: '', minOd: '', rstat: '', ract: '', acc: '' };
     fillFilters(); syncControls(); update();
   }
@@ -1476,9 +1479,12 @@
     var roleSel = $('role'); roleSel.value = S.role; if (roleSel.value !== S.role) S.role = '';
     roleSel.classList.toggle('unset', !S.role);
     setMode(defaultMode());
+    S.overdueOnly = defaultOverdueOnly(); $('fOverdue').checked = S.overdueOnly;
     roleSel.addEventListener('change', function () {
       S.role = this.value; localStorage.setItem('partyos.role', S.role); this.classList.toggle('unset', !S.role);
       S.editId = null; setMode(defaultMode());
+      S.savedOverdueOnly = null; S.card = ''; S.bucket = '';                           // the default view of the role starts clean
+      S.overdueOnly = defaultOverdueOnly(); $('fOverdue').checked = S.overdueOnly;
       // The bell, the corner popups and the desktop popups follow the role.
       try { localStorage.removeItem(ALERT_KEY); } catch (err) { /* storage blocked */ }
       checkAlerts();
