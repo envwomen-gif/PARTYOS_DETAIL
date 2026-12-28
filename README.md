@@ -135,3 +135,7 @@ Each device that turns on notifications is saved with the role chosen at the top
 
 - One **Install app** button in the header. It shows when the browser can install the app (computer or Android), and on an iPhone, where it shows the steps (Safari, Share, Add to Home Screen). The installed app on a computer opens once in a bigger window.
 - On a phone (width up to 700 px) the page has a short header and two figures per row. On a touch device the party list shows as cards with a sort box, a full-screen filter sheet (button **Filters** at the bottom right) and fields of 44 px height.
+
+## Statement viewer
+
+The **PDF** button in the list and **Open statement (PDF)** in the party panel open `statement.html?party=NAME`. It shows the statement PDF with these buttons: **Share** (the share window of the phone or of Windows, with the PDF file; only where the browser can share files), **WhatsApp** and **Email** (a message with a Drive link, made through the Apps Script, version 5 or newer), **Copy link**, **Download**, **Print** and **Back**. The link buttons need a role chosen on the dashboard.

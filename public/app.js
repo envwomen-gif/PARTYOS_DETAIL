@@ -487,8 +487,8 @@
       tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
       var pt = el('td', 'hide-sm'), pa = el('a', 'pdf-link', 'PDF');
       // Same as the button in the party panel: the PDF opens in a new tab (in the installed app, in an app window).
-      pa.href = '/api/statement?party=' + encodeURIComponent(p.name); pa.target = '_blank'; pa.rel = 'noopener noreferrer';
-      pa.title = 'Open the statement PDF of ' + p.name; pa.setAttribute('aria-label', 'Open statement PDF of ' + p.name);
+      pa.href = '/statement.html?party=' + encodeURIComponent(p.name); pa.target = '_blank';
+      pa.title = 'Open the statement PDF of ' + p.name + ' (with Share)'; pa.setAttribute('aria-label', 'Open statement PDF of ' + p.name);
       pa.addEventListener('click', function (e) { e.stopPropagation(); });              // do not open the party panel
       pa.addEventListener('keydown', function (e) { e.stopPropagation(); });
       pt.appendChild(pa); tr.appendChild(pt);
@@ -1098,7 +1098,7 @@
   function buildStatementRow(p) {
     var row = el('div', 'contact'), a = el('a', 'btn small', 'Open statement (PDF)');
     row.appendChild(el('span', 'wa-title', 'Statement'));
-    a.href = '/api/statement?party=' + encodeURIComponent(p.name); a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.href = '/statement.html?party=' + encodeURIComponent(p.name); a.target = '_blank';
     a.title = 'The outstanding report of ' + p.name + ' as a PDF';
     row.appendChild(a);
     return row;
