@@ -486,8 +486,9 @@
       tr.appendChild(el('td', 'num' + (p.red ? ' red-text' : ''), p.open ? p.maxOd + ' d' : '–'));
       tr.appendChild(el('td', 'hide-sm', p.agent || '(No agent)'));
       var pt = el('td', 'hide-sm'), pa = el('a', 'pdf-link', 'PDF');
-      pa.href = '/api/statement?party=' + encodeURIComponent(p.name) + '&download=1'; pa.setAttribute('download', '');
-      pa.title = 'Download the statement PDF of ' + p.name; pa.setAttribute('aria-label', 'Download statement PDF of ' + p.name);
+      // Same as the button in the party panel: the PDF opens in a new tab (in the installed app, in an app window).
+      pa.href = '/api/statement?party=' + encodeURIComponent(p.name); pa.target = '_blank'; pa.rel = 'noopener noreferrer';
+      pa.title = 'Open the statement PDF of ' + p.name; pa.setAttribute('aria-label', 'Open statement PDF of ' + p.name);
       pa.addEventListener('click', function (e) { e.stopPropagation(); });              // do not open the party panel
       pa.addEventListener('keydown', function (e) { e.stopPropagation(); });
       pt.appendChild(pa); tr.appendChild(pt);
