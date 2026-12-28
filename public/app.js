@@ -527,8 +527,8 @@
     });
 
     $('pageInfo').textContent = total ? 'Showing ' + (S.page * PAGE_SIZE + 1) + '–' + (S.page * PAGE_SIZE + slice.length) + ' of ' + plural(total, 'party').replace('partys', 'parties') : '';
-    var zb = $('zipBtn'); if (zb && !S.zipRun) zb.textContent = (CAN_FOLDER ? 'Save PDFs in a folder' : 'Download PDFs (ZIP)') + (total ? ' · ' + plural(total, 'party').replace('partys', 'parties') : '');
-    var ab = $('agentBtn'); if (ab && !S.agentRun) ab.textContent = S.agent ? 'Download agent PDF · ' + S.agent : (CAN_FOLDER ? 'Save all agents in a folder' : 'Download all agents (ZIP)');
+    var zb = $('zipBtn'); if (zb && !S.zipRun) zb.textContent = 'Download PDFs (ZIP)' + (total ? ' · ' + plural(total, 'party').replace('partys', 'parties') : '');
+    var ab = $('agentBtn'); if (ab && !S.agentRun) ab.textContent = S.agent ? 'Download agent PDF · ' + S.agent : 'Download all agents (ZIP)';
     var done = $('sideDone'); if (done) done.textContent = total ? 'Show ' + plural(total, 'party').replace('partys', 'parties') : 'No party matches';
     var ms = $('mSort'); if (ms && [].some.call(ms.options, function (o) { return o.value === S.sort.key; })) ms.value = S.sort.key;
     $('prev').disabled = S.page === 0;
@@ -1793,25 +1793,11 @@
    * Other browsers (phone, Firefox, Safari) cannot write into a folder, so they get one ZIP file.
    * The folder window must open straight from the click, so this is called before anything else is awaited.
    */
-  var CAN_FOLDER = typeof window.showDirectoryPicker === 'function';
-  function openSink(folderName) {
-    if (!CAN_FOLDER) {
-      var files = [];
-      return Promise.resolve({
-        add: function (name, data) { files.push({ name: name, data: data }); return Promise.resolve(); },
-        finish: function (zipName) { files.sort(function (x, y) { return x.name < y.name ? -1 : 1; }); saveFile(makeZip(files), zipName); return 'in the ZIP file ' + zipName + ' (this browser cannot save into a folder)'; }
-      });
-    }
-    return window.showDirectoryPicker({ id: 'partyos-pdfs', mode: 'readwrite' }).then(function (dir) {
-      return dir.getDirectoryHandle(folderName, { create: true }).then(function (sub) {
-        return {
-          add: function (name, data) {
-            return sub.getFileHandle(name, { create: true }).then(function (fh) { return fh.createWritable(); })
-              .then(function (w) { return w.write(data).then(function () { return w.close(); }); });
-          },
-          finish: function () { return 'in the folder "' + dir.name + ' / ' + folderName + '"'; }
-        };
-      });
+  function openSink() {
+    var files = [];
+    return Promise.resolve({
+      add: function (name, data) { files.push({ name: name, data: data }); return Promise.resolve(); },
+      finish: function (zipName) { files.sort(function (x, y) { return x.name < y.name ? -1 : 1; }); saveFile(makeZip(files), zipName); return 'in the ZIP file ' + zipName; }
     });
   }
 
@@ -1823,7 +1809,7 @@
     var btn = $(o.btn), note = $(o.note), runKey = o.key + 'Run', stopKey = o.key + 'Stop';
     if (S[runKey]) { S[stopKey] = true; note.textContent = 'Stopping…'; return; }
     S[runKey] = true; S[stopKey] = false;
-    btn.textContent = CAN_FOLDER ? 'Choose a folder…' : 'Starting…'; note.textContent = '';
+    btn.textContent = 'Starting…'; note.textContent = '';
     var finishRun = function () { S[runKey] = false; S[stopKey] = false; renderTable(); };
 
     openSink(o.folderName).then(function (sink) {
