@@ -1742,52 +1742,11 @@
     });
   }
 
-  /* ---------- install on a phone ---------- */
-  function isMobileDevice() {
-    if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
-    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-  }
+  /* ---------- install ---------- */
   function isStandalone() {
     return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   }
-
-  /** Steps to install on a phone. On a computer the window also shows a QR code to open the app on the phone. */
-  function openInstallDialog(installNow) {
-    var box = $('installBox'), dlg = $('installDlg'), url = location.origin + '/', phone = isMobileDevice();
-    var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-    box.textContent = '';
-    var h = el('h2', '', phone ? 'Install on this phone' : 'Install on your phone'); h.id = 'installTitle'; box.appendChild(h);
-    box.appendChild(el('p', 'muted small', 'The app opens like any other app, from the home screen, and it shows notifications.'));
-
-    if (!phone && typeof qrcode === 'function') {
-      var qrBox = el('div', 'qr'), q = qrcode(0, 'M');
-      q.addData(url); q.make();
-      qrBox.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });      // the drawing comes from the library and holds no text from outside
-      var svg = qrBox.querySelector('svg'); if (svg) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'QR code to open the app on a phone'); }
-      box.appendChild(qrBox);
-      box.appendChild(el('p', 'small center', 'Scan this code with the camera of your phone.'));
-    }
-
-    var steps = function (title, items) {
-      var sec = el('section', 'steps'); sec.appendChild(el('h3', '', title));
-      var ol = el('ol'); items.forEach(function (t) { ol.appendChild(el('li', '', t)); }); sec.appendChild(ol); box.appendChild(sec);
-    };
-    if (!phone || !ios) steps('Android (Chrome)', ['Open the link in Chrome.', 'Tap the menu (three dots).', 'Tap "Install app" or "Add to Home screen".', 'Open the app, choose your role and allow notifications.']);
-    if (!phone || ios) steps('iPhone (Safari)', ['Open the link in Safari. Other browsers cannot install the app on iPhone.', 'Tap the Share button.', 'Tap "Add to Home Screen", then "Add".', 'Open the app from the home screen, choose your role and allow notifications. Popups work on iPhone only after this step (iOS 16.4 or newer).']);
-    box.appendChild(el('p', 'muted small', 'The first time, you may have to sign in to Vercel.'));
-
-    var acts = el('div', 'mail-actions');
-    if (phone && installNow && !ios) { var now = el('button', 'btn primary', 'Install now'); now.type = 'button'; now.addEventListener('click', function () { dlg.close(); installNow(); }); acts.appendChild(now); }
-    var copy = el('button', 'btn', 'Copy link'); copy.type = 'button';
-    copy.addEventListener('click', function () {
-      var done = function () { copy.textContent = 'Link copied'; };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy this link:', url); });
-      else window.prompt('Copy this link:', url);
-    });
-    var close = el('button', 'btn', 'Close'); close.type = 'button'; close.addEventListener('click', function () { dlg.close(); });
-    acts.appendChild(copy); acts.appendChild(close); box.appendChild(acts);
-    dlg.showModal();
-  }
+  function isIosDevice() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || ''); }
 
   function setupApp() {
     $('bell').addEventListener('click', function () { if ($('alerts').hidden) openAlerts(); else closeAlerts(); });
@@ -1795,24 +1754,29 @@
     document.addEventListener('click', function (e) { if (!$('alerts').hidden && !e.target.closest('.bell-wrap')) closeAlerts(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('alerts').hidden) { closeAlerts(); $('bell').focus(); } });
 
-    // Install buttons. "Install for PC" shows on a computer when the browser can install the app.
-    // "Install for mobile" is always there (until the app is installed): it installs at once on Android, or shows the steps and a QR code.
-    var phone = isMobileDevice();
+    // One "Install app" button. It shows when the browser can install the app, and on an iPhone (where the steps are shown).
     var refreshInstall = function () {
-      var inst = isStandalone();
-      $('installMobile').hidden = inst;
-      $('install').hidden = inst || phone || !installEvent;
-    };
-    var runPrompt = function () {
-      if (!installEvent) return Promise.resolve(false);
-      installEvent.prompt();
-      return installEvent.userChoice.then(function () { installEvent = null; refreshInstall(); return true; });
+      $('install').hidden = isStandalone() || !(installEvent || isIosDevice());
     };
     window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvent = e; refreshInstall(); });
     window.addEventListener('appinstalled', function () { installEvent = null; refreshInstall(); });
-    $('install').addEventListener('click', runPrompt);
-    $('installMobile').addEventListener('click', function () { if (phone && installEvent) runPrompt(); else openInstallDialog(runPrompt); });
+    $('install').addEventListener('click', function () {
+      if (installEvent) {
+        installEvent.prompt();
+        installEvent.userChoice.then(function () { installEvent = null; refreshInstall(); });
+      } else {
+        banner('On iPhone: open this page in Safari, tap the Share button, then "Add to Home Screen". Notifications work after this step.', false);
+      }
+    });
     refreshInstall();
+
+    // The installed app on a computer opens in a small window. Make it big once, so the normal page layout shows.
+    try {
+      if (isStandalone() && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') && window.outerWidth < 1100 && !localStorage.getItem('partyos.sized')) {
+        localStorage.setItem('partyos.sized', '1');
+        window.resizeTo(Math.min(1366, screen.availWidth), Math.min(860, screen.availHeight));
+      }
+    } catch (e) { /* the window cannot be resized here */ }
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').then(function (r) { swReg = r; }).catch(function () { });

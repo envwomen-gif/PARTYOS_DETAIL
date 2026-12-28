@@ -133,5 +133,5 @@ Each device that turns on notifications is saved with the role chosen at the top
 
 ## Phone and install
 
-- **Install for PC** (header, only where the browser can install the app) and **Install for mobile**. On Android the second button installs at once. On a computer or on iPhone it opens a window with the steps and a QR code of the app link (the QR library is `public/vendor/qrcode.js`, MIT licence).
-- On a phone (width up to 700 px) the page has a short header, two figures per row, the party list as cards with a sort box, a full-screen filter sheet (button **Filters** at the bottom right) and fields of 44 px height.
+- One **Install app** button in the header. It shows when the browser can install the app (computer or Android), and on an iPhone, where it shows the steps (Safari, Share, Add to Home Screen). The installed app on a computer opens once in a bigger window.
+- On a phone (width up to 700 px) the page has a short header and two figures per row. On a touch device the party list shows as cards with a sort box, a full-screen filter sheet (button **Filters** at the bottom right) and fields of 44 px height.

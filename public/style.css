@@ -290,18 +290,7 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
 .msort, .fab { display: none; }
 .side-done { display: none; }
 .side-btns { display: inline-flex; gap: 6px; align-items: center; }
-.install-mobile { color: var(--accent); border-color: var(--accent); }
 
-#installDlg { width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--fg); }
-#installDlg::backdrop { background: rgba(10, 8, 20, .55); }
-#installBox h2 { margin: 0 0 4px; font-size: 19px; }
-#installBox .qr { width: 188px; margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
-#installBox .qr svg { display: block; width: 100%; height: auto; }
-#installBox .center { text-align: center; margin: 0 0 8px; }
-#installBox .steps { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
-#installBox .steps h3 { margin: 0 0 4px; font-size: 14px; }
-#installBox .steps ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
-#installBox .mail-actions { margin-top: 14px; }
 
 @media (max-width: 1000px) {
   .side.open { display: flex; flex-direction: column; gap: 14px; position: fixed; inset: 0; z-index: 70; max-height: none; overflow-y: auto; border: 0; border-radius: 0;
@@ -327,7 +316,7 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
   .brand p { font-size: 12px; margin: 2px 0 0; }
   .top-actions { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .top-actions .btn { width: 100%; padding-left: 4px; padding-right: 4px; }
-  .role-pick, .install-mobile, #install { grid-column: 1 / -1; }
+  .role-pick, #install { grid-column: 1 / -1; }
   .role-pick select { width: 100%; }
   .bell-wrap { display: block; }
   .bell-wrap .btn { width: 100%; }
@@ -342,6 +331,23 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
   .card { padding: 12px; border-radius: 14px; }
   .scope { padding: 8px 12px; font-size: 13px; }
 
+
+  .toasts { left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom)); width: auto; }
+  .toast-main { padding: 10px 34px 10px 12px; }
+  .selbar { bottom: calc(72px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  .runbar { bottom: calc(72px + env(safe-area-inset-bottom)); }
+
+  .drawer { width: 100%; }
+  .drawer-head { padding: calc(12px + env(safe-area-inset-top)) 14px 12px; }
+  .drawer-body { padding: 12px 14px calc(40px + env(safe-area-inset-bottom)); }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .contact a, .wa-chip { min-height: 40px; display: inline-flex; align-items: center; }
+  .rem-grid { grid-template-columns: 1fr; }
+  #mailDlg { padding: 14px; }
+}
+
+/* The party list as cards: only on a touch device (phone or tablet). A narrow window on a computer keeps the table. */
+@media (max-width: 700px) and (pointer: coarse) {
   .list-head { gap: 8px; }
   .msort { display: grid; gap: 4px; margin: 4px 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .msort select { width: 100%; }
@@ -373,17 +379,4 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
   .pdf-link { min-height: 40px; display: inline-flex; align-items: center; padding: 0 16px; }
   .pager { position: sticky; bottom: 0; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); background: var(--card); }
   .pager .btn { min-width: 96px; }
-
-  .toasts { left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom)); width: auto; }
-  .toast-main { padding: 10px 34px 10px 12px; }
-  .selbar { bottom: calc(72px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
-  .runbar { bottom: calc(72px + env(safe-area-inset-bottom)); }
-
-  .drawer { width: 100%; }
-  .drawer-head { padding: calc(12px + env(safe-area-inset-top)) 14px 12px; }
-  .drawer-body { padding: 12px 14px calc(40px + env(safe-area-inset-bottom)); }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .contact a, .wa-chip { min-height: 40px; display: inline-flex; align-items: center; }
-  .rem-grid { grid-template-columns: 1fr; }
-  #mailDlg, #installDlg { padding: 14px; }
 }
