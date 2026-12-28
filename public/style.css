@@ -380,3 +380,4 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
   .pager { position: sticky; bottom: 0; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); background: var(--card); }
   .pager .btn { min-width: 96px; }
 }
+.rem-col h3 { text-transform: capitalize; }
