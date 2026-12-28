@@ -615,7 +615,7 @@
 
     // Bills
     var bills = p.bills.slice().sort(function (a, b) { return (b.n || 0) - (a.n || 0); });
-    var wrap = el('div', 'table-wrap'), t = el('table'), th = el('thead'), htr = el('tr');
+    var wrap = el('div', 'table-wrap'), t = el('table', 'bills'), th = el('thead'), htr = el('tr');
     ['Bill', 'Date', 'Due', 'Days', 'Balance', 'Remark'].forEach(function (h, i) { htr.appendChild(el('th', i === 3 || i === 4 ? 'num' : '', h)); });
     th.appendChild(htr); t.appendChild(th);
     var tb = el('tbody');
@@ -634,7 +634,9 @@
       var add = el('button', 'btn mini', 'Remark'); add.type = 'button';
       add.addEventListener('click', function () { var sel = $('fTarget'); if (sel) { sel.value = b.d; $('fText').focus(); sel.scrollIntoView({ block: 'center' }); } });
       add.style.marginLeft = last ? '6px' : '0'; rc.appendChild(add);
-      tr.appendChild(rc); tb.appendChild(tr);
+      tr.appendChild(rc);
+      ['bill', 'date', 'due', 'days', 'bal', 'rem'].forEach(function (k, i) { tr.children[i].dataset.c = k; });      // the phone shows each bill as a card
+      tb.appendChild(tr);
     });
     t.appendChild(tb);
     // Total row, like the "Total for ..." row of the sheet. It stays visible while the list scrolls.
@@ -643,6 +645,7 @@
     ftr.appendChild(fl);
     ftr.appendChild(el('td', 'num' + (p.bal < 0 ? ' neg' : ''), money(p.bal)));
     ftr.appendChild(el('td', '', ''));
+    fl.dataset.c = 'tlabel'; ftr.children[1].dataset.c = 'tbal'; ftr.children[2].dataset.c = 'tx';
     tf.appendChild(ftr); t.appendChild(tf);
     wrap.appendChild(t);
     body.appendChild(el('h3', '', 'Bills (' + bills.length + ')'));

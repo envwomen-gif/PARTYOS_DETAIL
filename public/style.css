@@ -351,7 +351,7 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
   .list-head { gap: 8px; }
   .msort { display: grid; gap: 4px; margin: 4px 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .msort select { width: 100%; }
-  .table-wrap { border: 0; max-height: none; overflow: visible; border-radius: 0; }
+  #parties .table-wrap { border: 0; max-height: none; overflow: visible; border-radius: 0; }
   #table, #table tbody { display: block; }
   #table thead { display: none; }
   #table tbody { display: grid; gap: 10px; }
@@ -381,3 +381,33 @@ button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; w
   .pager .btn { min-width: 96px; }
 }
 .rem-col h3 { text-transform: capitalize; }
+
+/* The bills of one party, in the party panel. On a small screen each bill is a card (the table was too wide). */
+@media (max-width: 700px) {
+  .drawer .table-wrap { max-height: none; overflow: visible; border: 0; border-radius: 0; }
+  table.bills, table.bills tbody, table.bills tfoot { display: block; }
+  table.bills thead { display: none; }
+  table.bills tbody { display: grid; gap: 8px; }
+  table.bills tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "bill bal" "bill days" "date due" "rem rem"; gap: 4px 12px;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  table.bills tbody tr:hover { background: var(--card); }
+  table.bills td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.bills td[data-c="bill"] { grid-area: bill; overflow-wrap: anywhere; }
+  table.bills td[data-c="bal"] { grid-area: bal; text-align: right; font-weight: 700; font-size: 16px; }
+  table.bills td[data-c="days"] { grid-area: days; text-align: right; }
+  table.bills td[data-c="date"] { grid-area: date; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  table.bills td[data-c="due"] { grid-area: due; font-size: 12.5px; color: var(--muted); white-space: nowrap; text-align: right; }
+  table.bills td[data-c="date"]::before { content: "Date "; }
+  table.bills td[data-c="due"]::before { content: "Due "; }
+  table.bills td[data-c="rem"] { grid-area: rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 6px; border-top: 1px dashed var(--line); }
+  table.bills td[data-c="rem"] .btn { margin-left: 0 !important; }
+  table.bills tfoot tr { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px;
+    padding: 12px; background: var(--soft); border-top: 2px solid var(--accent); border-radius: 12px; font-weight: 700; }
+  table.bills tfoot td { position: static; display: block; padding: 0; border: 0; background: transparent; }
+  table.bills tfoot td[data-c="tx"] { display: none; }
+  table.bills tfoot td[data-c="tlabel"] { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  table.bills tfoot td[data-c="tbal"] { white-space: nowrap; }
+}
+@media (max-width: 700px) {
+  table.bills td[data-c="due"]:empty::before, table.bills td[data-c="date"]:empty::before { content: none; }
+}
